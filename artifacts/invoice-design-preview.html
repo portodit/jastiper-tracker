@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Invoice Template Preview - Bakulan iPhone</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: hsl(221 83% 53%);
+    --primary-dark: hsl(221 83% 40%);
+    --foreground: hsl(220 20% 10%);
+    --muted: hsl(220 14% 96%);
+    --muted-foreground: hsl(220 9% 46%);
+    --border: hsl(220 10% 90%);
+    --destructive: hsl(0 84% 60%);
+    --success: hsl(142 71% 45%);
+    --card: hsl(0 0% 100%);
+    --card-border: hsl(220 10% 90%);
+
+    --font-heading: "Montserrat", sans-serif;
+    --font-body: "Poppins", sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: var(--font-body);
+    background: hsl(220 14% 96%);
+    color: var(--foreground);
+    min-height: 100vh;
+    padding: 2rem;
+  }
+
+  .preview-header {
+    text-align: center;
+    margin-bottom: 2rem;
+  }
+  .preview-header h1 {
+    font-family: var(--font-heading);
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+    margin-bottom: 0.25rem;
+  }
+  .preview-header p {
+    font-family: var(--font-body);
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+
+  .preview-controls {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+  }
+  .control-btn {
+    font-family: var(--font-heading);
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    border: 2px solid var(--primary);
+    background: white;
+    color: var(--primary);
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    transition: all 0.15s;
+  }
+  .control-btn:hover {
+    background: var(--primary);
+    color: white;
+  }
+  .control-btn.active {
+    background: var(--primary);
+    color: white;
+  }
+
+  /* A4 Paper */
+  .a4-paper {
+    width: 794px;
+    min-height: 1122px;
+    background: white;
+    margin: 0 auto 3rem;
+    padding: 60px 56px;
+    position: relative;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.08);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Header */
+  .invoice-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 16px;
+    gap: 16px;
+  }
+  .invoice-header-left {
+    flex: 1;
+    min-width: 0;
+  }
+  .company-logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .company-logo .logo-img {
+    height: 48px;
+    width: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+  .company-logo .logo-text {
+    font-family: var(--font-heading);
+    font-size: 22px;
+    font-weight: 900;
+    color: hsl(220 20% 10%);
+    line-height: 1;
+  }
+  .company-logo .logo-sub {
+    font-family: var(--font-body);
+    font-size: 9px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .invoice-header-right {
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .invoice-title {
+    font-family: var(--font-heading);
+    font-size: 28px;
+    font-weight: 900;
+    color: hsl(220 20% 10%);
+    text-transform: uppercase;
+    letter-spacing: -0.5px;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .invoice-number {
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    color: hsl(220 20% 10%);
+    margin-bottom: 3px;
+  }
+  .invoice-meta {
+    font-size: 9px;
+    color: var(--muted-foreground);
+    font-weight: 600;
+  }
+  .invoice-meta span {
+    color: hsl(220 20% 10%);
+    font-weight: 700;
+  }
+
+  .header-divider {
+    height: 2.5px;
+    background: hsl(220 20% 10%);
+    border-radius: 1px;
+    margin-bottom: 18px;
+  }
+
+  /* Content area */
+  .invoice-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Info grid */
+  .info-grid {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 18px;
+  }
+  .info-col {
+    flex: 1;
+  }
+  .info-col.right {
+    min-width: 280px;
+  }
+
+  .section-label {
+    font-family: var(--font-heading);
+    font-size: 8px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--muted-foreground);
+    margin-bottom: 4px;
+  }
+  .branch-name {
+    font-family: var(--font-heading);
+    font-size: 14px;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+    margin-bottom: 2px;
+  }
+  .branch-detail {
+    font-size: 10px;
+    color: hsl(220 20% 10%);
+    line-height: 1.5;
+    font-weight: 500;
+  }
+  .branch-detail a {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+  .branch-separator {
+    border-top: 1px solid var(--border);
+    margin: 8px 0 6px;
+  }
+
+  .customer-name {
+    font-family: var(--font-heading);
+    font-size: 16px;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+    margin-bottom: 3px;
+  }
+  .customer-detail {
+    font-size: 11px;
+    color: hsl(220 9% 40%);
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  /* Detail table */
+  .detail-table {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1px solid var(--border);
+    font-size: 10px;
+    margin-bottom: 0;
+  }
+  .detail-table td {
+    padding: 5px 8px;
+    vertical-align: top;
+  }
+  .detail-table td:first-child {
+    color: hsl(220 9% 46%);
+    font-weight: 700;
+    background: var(--muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    width: 120px;
+  }
+  .detail-table td:last-child {
+    font-weight: 600;
+    color: hsl(220 20% 10%);
+    background: white;
+    border-bottom: 1px solid var(--border);
+  }
+  .detail-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  /* Status badge */
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 9px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+  }
+  .status-badge.lunas {
+    background: hsl(142 71% 90%);
+    color: hsl(142 71% 30%);
+  }
+  .status-badge.piutang {
+    background: hsl(38 92% 90%);
+    color: hsl(38 92% 35%);
+  }
+  .status-badge.void {
+    background: hsl(0 84% 90%);
+    color: hsl(0 84% 40%);
+  }
+
+  /* Items table */
+  .items-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 18px;
+  }
+  .items-table thead th {
+    font-family: var(--font-heading);
+    font-size: 10px;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+    text-align: left;
+    padding: 8px 10px;
+    border-top: 2px solid hsl(220 20% 10%);
+    border-bottom: 2px solid hsl(220 20% 10%);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .items-table thead th.right {
+    text-align: right;
+  }
+  .items-table thead th.center {
+    text-align: center;
+  }
+  .items-table tbody td {
+    padding: 6px 10px;
+    font-size: 11px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .items-table tbody td.item-name {
+    font-weight: 600;
+    color: hsl(220 20% 10%);
+    font-size: 12px;
+  }
+  .items-table tbody td.item-imei {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted-foreground);
+  }
+  .items-table tbody td.item-price {
+    font-weight: 600;
+    color: hsl(220 20% 10%);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .items-table tbody td.item-qty {
+    text-align: center;
+    color: var(--muted-foreground);
+  }
+  .items-table tbody td.item-num {
+    color: var(--muted-foreground);
+    font-size: 10px;
+    width: 32px;
+  }
+
+  /* Summary */
+  .summary-grid {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 16px;
+  }
+  .summary-qr {
+    width: 100px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .summary-qr .qr-placeholder {
+    width: 80px;
+    height: 80px;
+    background: var(--muted);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+  }
+  .summary-qr .qr-placeholder svg {
+    width: 60px;
+    height: 60px;
+  }
+  .summary-qr-label {
+    font-family: var(--font-heading);
+    font-size: 8px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: hsl(220 20% 10%);
+    text-align: center;
+    max-width: 80px;
+    line-height: 1.3;
+  }
+  .summary-table {
+    width: 320px;
+  }
+  .summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 3px 0;
+    border-bottom: 1px solid hsl(220 14% 95%);
+    font-size: 11px;
+  }
+  .summary-row .label {
+    color: hsl(220 9% 46%);
+    font-weight: 600;
+  }
+  .summary-row .value {
+    font-weight: 600;
+    color: hsl(220 20% 10%);
+    font-variant-numeric: tabular-nums;
+  }
+  .summary-row .value.discount {
+    color: var(--primary);
+  }
+  .summary-row .value.total {
+    font-size: 14px;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+  }
+  .summary-row .value.paid {
+    color: var(--success);
+  }
+  .summary-row .value.due {
+    color: var(--destructive);
+  }
+  .summary-row.bold {
+    border-bottom: 2px solid hsl(220 20% 10%);
+    border-top: 2px solid hsl(220 20% 10%);
+    padding: 6px 0;
+    margin-top: 2px;
+  }
+  .summary-row.bold .label {
+    font-family: var(--font-heading);
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: hsl(220 20% 10%);
+  }
+  .summary-row.bold .value {
+    font-size: 16px;
+    font-weight: 900;
+  }
+
+  /* Stamp */
+  .stamp-area {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 14px;
+  }
+  .stamp-box {
+    border: 3px solid var(--primary);
+    border-radius: 8px;
+    padding: 8px 16px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    transform: rotate(-4deg);
+    gap: 2px;
+  }
+  .stamp-brand {
+    font-family: var(--font-heading);
+    font-size: 10px;
+    font-weight: 900;
+    color: var(--primary);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .stamp-line {
+    font-size: 7px;
+    font-weight: 600;
+    color: hsl(221 83% 60%);
+    letter-spacing: 1.5px;
+  }
+
+  /* Notes */
+  .notes-box {
+    background: hsl(220 14% 98%);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 14px;
+    margin-bottom: 0;
+  }
+  .notes-box .notes-title {
+    font-family: var(--font-heading);
+    font-size: 11px;
+    font-weight: 800;
+    color: hsl(220 20% 10%);
+    margin-bottom: 4px;
+  }
+  .notes-box ul {
+    margin: 0 0 0 14px;
+    padding: 0;
+  }
+  .notes-box li {
+    font-size: 10px;
+    color: hsl(220 9% 40%);
+    line-height: 1.5;
+    list-style-type: disc;
+    margin-bottom: 2px;
+  }
+
+  /* Footer */
+  .invoice-footer {
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    font-size: 9px;
+    color: var(--muted-foreground);
+    margin-top: auto;
+    flex-shrink: 0;
+  }
+  .invoice-footer .footer-left {
+    max-width: 65%;
+  }
+  .invoice-footer .footer-brand {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    color: hsl(220 20% 10%);
+    margin-bottom: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .invoice-footer .footer-branch {
+    font-weight: 500;
+  }
+  .invoice-footer .footer-right {
+    text-align: right;
+  }
+  .invoice-footer .footer-page {
+    font-family: var(--font-heading);
+    font-weight: 700;
+    color: hsl(220 20% 10%);
+    margin-bottom: 1px;
+  }
+  .invoice-footer .footer-time {
+    font-weight: 500;
+  }
+
+  /* Print styles */
+  @media print {
+    body { background: white; padding: 0; }
+    .preview-header, .preview-controls { display: none; }
+    .a4-paper {
+      box-shadow: none;
+      margin: 0;
+      width: 100%;
+    }
+  }
+
+  /* Responsive for small screens */
+  @media (max-width: 840px) {
+    body { padding: 0; }
+    .a4-paper {
+      width: 100%;
+      min-width: 320px;
+      padding: 24px 20px;
+    }
+    .summary-table { width: 240px; }
+    .info-col.right { min-width: 200px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="preview-header">
+  <h1>Template Invoice — Bakulan iPhone</h1>
+  <p>Layout IVALORA × Design System Jastiper Tracker</p>
+</div>
+
+<div class="preview-controls">
+  <button class="control-btn active" onclick="setStatus('lunas')">Lunas</button>
+  <button class="control-btn" onclick="setStatus('piutang')">Piutang</button>
+  <button class="control-btn" onclick="setStatus('void')">Void</button>
+  <button class="control-btn" onclick="setStatus('normal')">Normal</button>
+</div>
+
+<div class="a4-paper" id="invoice">
+
+  <!-- HEADER -->
+  <div class="invoice-header">
+    <div class="invoice-header-left">
+      <div class="company-logo">
+        <img class="logo-img" src="file:///C:/Users/USER/Downloads/Frame%204.jpg" alt="Bakulan iPhone Logo" onerror="this.style.display='none'">
+        <div>
+          <div class="logo-text">BAKULAN IPHONE</div>
+          <div class="logo-sub">Surabaya — Gadget &amp; Accessories</div>
+        </div>
+      </div>
+    </div>
+    <div class="invoice-header-right">
+      <div class="invoice-title">Invoice</div>
+      <div class="invoice-number">#BKI-2024-0001</div>
+      <div class="invoice-meta">
+        Petugas: <span>Admin</span>
+      </div>
+      <div class="invoice-meta" style="margin-top:2px" id="statusBadgeContainer">
+        <span class="status-badge lunas">
+          <svg width="8" height="8" viewBox="0 0 8 8" fill="none"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg>
+          Lunas
+        </span>
+      </div>
+    </div>
+  </div>
+  <div class="header-divider"></div>
+
+  <!-- BODY -->
+  <div class="invoice-body">
+
+    <!-- INFO GRID -->
+    <div class="info-grid">
+      <!-- Left: Branch -->
+      <div class="info-col">
+        <div class="section-label">Toko</div>
+        <div class="branch-name">Bakulan iPhone Surabaya</div>
+        <div class="branch-detail">
+          Jl. Bubutan No. 87, Surabaya 60161<br>
+          Telp: 0812-3456-7890<br>
+          Email: info@bakulaniphone.com
+        </div>
+
+        <div class="branch-separator"></div>
+
+        <div class="section-label">Ditagihkan Kepada</div>
+        <div class="customer-name">Budi Santoso</div>
+        <div class="customer-detail">
+          Telp: 0813-9876-5432<br>
+          Email: budi.s@email.com
+        </div>
+      </div>
+
+      <!-- Right: Invoice details table -->
+      <div class="info-col right">
+        <div class="section-label" style="text-align:right; margin-bottom:6px">Rincian Invoice</div>
+        <table class="detail-table">
+          <tbody>
+            <tr>
+              <td>Tanggal</td>
+              <td>Senin, 06 Januari 2025, 14:30 WIB</td>
+            </tr>
+            <tr>
+              <td>Jatuh Tempo</td>
+              <td>Senin, 13 Januari 2025</td>
+            </tr>
+            <tr>
+              <td>Metode Bayar</td>
+              <td>Transfer Bank BCA</td>
+            </tr>
+            <tr>
+              <td>No. Referensi</td>
+              <td style="font-family: var(--font-mono); font-size: 9px">TRF-987654</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- VOID OVERLAY -->
+    <div id="voidOverlay" style="display:none; text-align:center; margin-bottom:12px;">
+      <span style="display:inline-block; padding:4px 20px; border:3px solid var(--destructive); color:var(--destructive); font-family:var(--font-heading); font-size:20px; font-weight:900; letter-spacing:4px; text-transform:uppercase; transform:rotate(-5deg);">BATAL / VOID</span>
+    </div>
+
+    <!-- ITEMS TABLE -->
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th style="width:32px">No</th>
+          <th>Produk</th>
+          <th style="width:140px">IMEI / Serial</th>
+          <th class="center" style="width:40px">Unit</th>
+          <th class="right">Harga</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="item-num">1</td>
+          <td class="item-name">iPhone 15 Pro Max 256GB — Natural Titanium</td>
+          <td class="item-imei">359512345678901</td>
+          <td class="item-qty">1</td>
+          <td class="item-price">Rp 22.500.000</td>
+        </tr>
+        <tr>
+          <td class="item-num">2</td>
+          <td class="item-name">iPhone 15 Silicone Case — Midnight Blue</td>
+          <td class="item-imei">—</td>
+          <td class="item-qty">1</td>
+          <td class="item-price">Rp 799.000</td>
+        </tr>
+        <tr>
+          <td class="item-num">3</td>
+          <td class="item-name">Apple AirPods Pro 2nd Gen</td>
+          <td class="item-imei">DVW1122334455</td>
+          <td class="item-qty">1</td>
+          <td class="item-price">Rp 4.200.000</td>
+        </tr>
+        <tr>
+          <td class="item-num">4</td>
+          <td class="item-name">Tempered Glass Premium (2 pcs)</td>
+          <td class="item-imei">—</td>
+          <td class="item-qty">1</td>
+          <td class="item-price">Rp 150.000</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- SUMMARY -->
+    <div class="summary-grid">
+      <div class="summary-qr">
+        <div class="qr-placeholder">
+          <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="2" y="2" width="16" height="16" fill="hsl(220 20% 10%)"/>
+            <rect x="42" y="2" width="16" height="16" fill="hsl(220 20% 10%)"/>
+            <rect x="2" y="42" width="16" height="16" fill="hsl(220 20% 10%)"/>
+            <rect x="6" y="6" width="8" height="8" fill="white"/>
+            <rect x="46" y="6" width="8" height="8" fill="white"/>
+            <rect x="6" y="46" width="8" height="8" fill="white"/>
+            <rect x="8" y="8" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="48" y="8" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="8" y="48" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="22" y="2" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="30" y="2" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="22" y="10" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="26" y="14" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="34" y="10" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="22" y="22" width="16" height="16" fill="hsl(221 83% 53%)"/>
+            <rect x="26" y="26" width="8" height="8" fill="white"/>
+            <rect x="28" y="28" width="4" height="4" fill="hsl(221 83% 53%)"/>
+            <rect x="42" y="22" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="50" y="22" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="46" y="26" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="54" y="26" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="42" y="30" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="50" y="30" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="46" y="34" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="54" y="34" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="42" y="42" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="46" y="46" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="50" y="50" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="54" y="54" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="22" y="42" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="26" y="46" width="4" height="4" fill="hsl(220 20% 10%)"/>
+            <rect x="30" y="50" width="4" height="4" fill="hsl(220 20% 10%)"/>
+          </svg>
+        </div>
+        <div class="summary-qr-label">Scan untuk<br>Verifikasi Invoice</div>
+      </div>
+
+      <div class="summary-table">
+        <div class="summary-row">
+          <span class="label">Subtotal:</span>
+          <span class="value">Rp 27.649.000</span>
+        </div>
+        <div class="summary-row">
+          <span class="label">Diskon:</span>
+          <span class="value discount">(-) Rp 1.000.000</span>
+        </div>
+        <div class="summary-row">
+          <span class="label">Ongkos Kirim:</span>
+          <span class="value">Rp 150.000</span>
+        </div>
+        <div class="summary-row bold">
+          <span class="label">Total:</span>
+          <span class="value total">Rp 26.799.000</span>
+        </div>
+        <div class="summary-row" style="margin-top:6px">
+          <span class="label">Sudah Dibayar:</span>
+          <span class="value paid" id="paidValue">(-) Rp 26.799.000</span>
+        </div>
+        <div class="summary-row">
+          <span class="label" id="dueLabel">Sisa Saldo:</span>
+          <span class="value due" id="dueValue">Rp 0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAMP -->
+    <div class="stamp-area">
+      <div class="stamp-box">
+        <div class="stamp-brand">Bakulan iPhone</div>
+        <div class="stamp-line">Surabaya — Terpercaya Seit 2015</div>
+      </div>
+    </div>
+
+    <!-- NOTES -->
+    <div class="notes-box">
+      <div class="notes-title">Catatan</div>
+      <ul>
+        <li>Garansi resmi Apple Indonesia berlaku 1 tahun untuk iPhone dan AirPods.</li>
+        <li>Kelengkapan: dus, kabel, ejector tool, stiker Apple. Charger dijual terpisah.</li>
+        <li>Barang yang sudah dibeli tidak dapat dikembalikan kecuali ada klaim garansi.</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <!-- FOOTER -->
+  <div class="invoice-footer">
+    <div class="footer-left">
+      <div class="footer-brand">Dokumen ini dibuat secara otomatis oleh Jastiper Tracker</div>
+      <div class="footer-branch">Bakulan iPhone — Surabaya</div>
+    </div>
+    <div class="footer-right">
+      <div class="footer-page">Halaman 1 / 1</div>
+      <div class="footer-time">Dicetak: 06 Jan 2025, 14:30 WIB</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+function setStatus(status) {
+  document.querySelectorAll('.control-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+
+  const badge = document.getElementById('statusBadgeContainer');
+  const voidOverlay = document.getElementById('voidOverlay');
+  const paidValue = document.getElementById('paidValue');
+  const dueValue = document.getElementById('dueValue');
+  const dueLabel = document.getElementById('dueLabel');
+
+  const total = 26799000;
+  const paid = 26799000;
+
+  if (status === 'lunas') {
+    badge.innerHTML = '<span class="status-badge lunas"><svg width="8" height="8" viewBox="0 0 8 8" fill="none"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg> Lunas</span>';
+    voidOverlay.style.display = 'none';
+    paidValue.textContent = '(-) Rp 26.799.000';
+    paidValue.className = 'value paid';
+    dueValue.textContent = 'Rp 0';
+    dueValue.className = 'value due';
+    dueLabel.textContent = 'Sisa Saldo:';
+  } else if (status === 'piutang') {
+    badge.innerHTML = '<span class="status-badge piutang"><svg width="8" height="8" viewBox="0 0 8 8" fill="none"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg> Piutang</span>';
+    voidOverlay.style.display = 'none';
+    paidValue.textContent = '(-) Rp 10.000.000';
+    paidValue.className = 'value';
+    dueValue.textContent = 'Rp 16.799.000';
+    dueValue.className = 'value due';
+    dueLabel.textContent = 'Sisa Saldo:';
+  } else if (status === 'void') {
+    badge.innerHTML = '<span class="status-badge void"><svg width="8" height="8" viewBox="0 0 8 8" fill="none"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg> Void</span>';
+    voidOverlay.style.display = 'block';
+    paidValue.textContent = '(-) Rp 0';
+    paidValue.className = 'value';
+    dueValue.textContent = 'Rp 0';
+    dueValue.className = 'value';
+    dueLabel.textContent = 'Sisa Saldo:';
+  } else {
+    badge.innerHTML = '';
+    voidOverlay.style.display = 'none';
+    paidValue.textContent = '(-) Rp 26.799.000';
+    paidValue.className = 'value paid';
+    dueValue.textContent = 'Rp 0';
+    dueValue.className = 'value due';
+    dueLabel.textContent = 'Sisa Saldo:';
+  }
+}
+</script>
+
+</body>
+</html>

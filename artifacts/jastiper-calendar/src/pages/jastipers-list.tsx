@@ -1,0 +1,744 @@
+"use client"
+
+import React, { useState, useMemo } from "react";
+
+import { Link } from "wouter";
+
+import { format } from "date-fns";
+
+import { id as localeId } from "date-fns/locale";
+
+import { motion, AnimatePresence } from "framer-motion";
+
+import {
+  Search,
+  Trash2,
+  Plus,
+  Users,
+  UserRound,
+  ChevronDown,
+  ExternalLink,
+  CheckCircle2,
+  Plane,
+  Briefcase,
+  Package,
+  Wallet,
+  TrendingUp,
+  CalendarDays,
+} from "lucide-react";
+
+import {
+  useJastiperSummaries,
+  useDeleteProfile,
+} from "@/hooks/use-api";
+import type { BatchFinance, JastiperSummary } from "@/hooks/use-api";
+import type { LucideIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import { useToast } from "@/hooks/use-toast";
+import { cn, batchSeq } from "@/lib/utils";
+import { JastiperProfileFormDialog } from "@/components/jastiper-profile-form-dialog";
+
+type BatchStatus = "ongoing" | "completed" | "all";
+
+type SummaryBatch = JastiperSummary["batches"][number];
+
+/** Statistik yang dipakai baris jastiper, dihitung ulang per periode. */
+type ScopedStats = {
+  totalUnits: number;
+  totalModal: number;
+  totalKekurangan: number;
+  totalProfit: number;
+  totalPax: number;
+};
+
+type ScopedSummary = {
+  profile: JastiperSummary["profile"];
+  batches: SummaryBatch[];
+  stats: ScopedStats;
+};
+
+/** Kunci periode "YYYY-MM" dari tanggal batch, tanpa terpengaruh zona waktu. */
+const periodKeyOf = (value?: string | null): string | null => {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})/.exec(value);
+  return match ? `${match[1]}-${match[2]}` : null;
+};
+
+const periodLabelOf = (key: string): string => {
+  const [year, month] = key.split("-");
+  return format(new Date(Number(year), Number(month) - 1, 1), "MMMM yyyy", {
+    locale: localeId,
+  });
+};
+
+const formatCurrency = (amount: number) => {
+  const isNegative = amount < 0;
+  const absAmount = Math.abs(amount);
+  const formatted = new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+  }).format(absAmount);
+  return isNegative ? `-${formatted}` : formatted;
+};
+
+// Ringkas untuk kartu statistik supaya nominal panjang tidak terpotong.
+const formatCompactCurrency = (amount: number) => {
+  const sign = amount < 0 ? "-" : "";
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000_000) return `${sign}Rp ${(abs / 1_000_000_000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} M`;
+  if (abs >= 1_000_000) return `${sign}Rp ${(abs / 1_000_000).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`;
+  if (abs >= 1_000) return `${sign}Rp ${(abs / 1_000).toLocaleString("id-ID", { maximumFractionDigits: 0 })} rb`;
+  return formatCurrency(amount);
+};
+
+// Persen untuk margin profit terhadap modal.
+const formatPercent = (value: number) =>
+  `${value.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
+
+const isDone = (b: { status?: string | null }) => b.status === "selesai" || b.status === "tutup";
+
+function FinanceTile({
+  label,
+  value,
+  tone = "neutral",
+  hint,
+}: {
+  label: string;
+  value: string;
+  tone?: "neutral" | "danger" | "success" | "primary";
+  hint?: string;
+}) {
+  const toneClass = {
+    neutral: "text-slate-800",
+    danger: "text-red-600",
+    success: "text-emerald-700",
+    primary: "text-blue-600",
+  }[tone];
+
+  return (
+    <div className="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2.5 text-left">
+      <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">{label}</p>
+      <p className={cn("text-sm sm:text-base font-extrabold tabular-nums leading-none mt-1.5 truncate", toneClass)} title={value}>
+        {value}
+      </p>
+      {hint && <p className="text-[10px] font-semibold text-gray-500 leading-none mt-1.5">{hint}</p>}
+    </div>
+  );
+}
+
+function BatchCard({ batch, isSensorMode }: { batch: SummaryBatch; isSensorMode: boolean }) {
+  const finance: BatchFinance = batch.finance;
+  const completed = isDone(batch);
+  const mask = (v: string) => (isSensorMode ? "Rp ***" : v);
+
+  const code = batch.batchCode?.trim() || "";
+  const name = batch.batchName?.trim() || "";
+  const date = batch.departureDate
+    ? format(new Date(batch.departureDate), "dd MMM yyyy", { locale: localeId })
+    : "";
+  const subtitle = [
+    code && name ? name : null,
+    date,
+    `${batch.pax || 1} pax`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  // Kuota (slot yang dibawa) vs unit nyata (sudah dibeli). Selisihnya = sisa unit
+  // yang belum dibeli, jadi ditampilkan supaya tidak tertukar dengan angka unit.
+  const quota = batch.totalUnit || 0;
+  const filled = finance.totalUnits || 0;
+  const leftover = quota > filled ? quota - filled : 0;
+
+  return (
+    <Link href={`/batch/${batchSeq(batch.batchCode)}`}>
+      <div
+        className={cn(
+          "h-full bg-white rounded-xl border p-4 hover:shadow-lg transition-all cursor-pointer",
+          completed ? "border-emerald-200 hover:border-emerald-300" : "border-gray-200 hover:border-blue-300"
+        )}
+      >
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div className="min-w-0">
+            <h4
+              className="font-extrabold text-slate-950 text-base sm:text-lg uppercase tracking-tight leading-tight truncate"
+              title={code || name}
+            >
+              {code || name || "Batch"}
+            </h4>
+            {subtitle && (
+              <p className="text-[11px] font-semibold text-gray-500 mt-1 truncate" title={subtitle}>
+                {subtitle}
+              </p>
+            )}
+          </div>
+          <Badge
+            className={cn(
+              "border-none text-[10px] font-bold px-2.5 py-1 shrink-0 uppercase tracking-wide",
+              completed ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"
+            )}
+          >
+            {batch.status}
+          </Badge>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 pt-3 border-t border-gray-100">
+          <FinanceTile
+            label="Unit"
+            value={leftover > 0 ? `${filled}/${quota}` : `${filled}`}
+            tone="primary"
+            hint={leftover > 0 ? `Sisa ${leftover} belum dibeli` : undefined}
+          />
+          <FinanceTile label="Modal" value={mask(formatCurrency(finance.totalModal))} />
+          <FinanceTile
+            label="Kurang"
+            value={mask(formatCurrency(finance.totalKekurangan))}
+            tone={finance.totalKekurangan > 0 ? "danger" : "neutral"}
+          />
+          <FinanceTile
+            label="Profit"
+            value={`${finance.profit > 0 ? "+" : ""}${mask(formatCurrency(finance.profit))}`}
+            tone={finance.profit > 0 ? "success" : "danger"}
+            hint={finance.profitIsProjected ? "Proyeksi" : "Real"}
+          />
+        </div>
+
+        {/* Audit — akun yang membuat & terakhir mengubah batch */}
+        {(batch.createdBy || batch.updatedBy) && (
+          <p className="pt-2 mt-1 border-t border-gray-100 text-[10px] font-semibold text-gray-400 truncate">
+            Dibuat: {batch.createdBy || "-"} · Diupdate: {batch.updatedBy || "-"}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+function JastiperRow({ summary, onDelete, isSensorMode }: {
+  summary: ScopedSummary;
+  onDelete: (id: number) => void;
+  isSensorMode: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const allBatches = summary.batches || [];
+  const ongoingBatches = allBatches.filter((b) => !isDone(b));
+  const completedBatches = allBatches.filter((b) => isDone(b));
+  const stats = summary.stats;
+
+  const maskName = (name: string) => {
+    if (!isSensorMode) return name;
+    return name.charAt(0) + "*".repeat(Math.max(0, name.length - 1)).substring(0, 5);
+  };
+  const maskValue = (val: string) => (isSensorMode ? "Rp ***" : val);
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-all duration-200">
+      {/* Row Header */}
+      <div
+        className="flex flex-wrap items-center gap-4 sm:gap-6 p-4 sm:p-5 cursor-pointer hover:bg-gray-50/70 transition-colors"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {/* Avatar */}
+        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-blue-600/10 text-blue-600 flex items-center justify-center font-extrabold text-xl sm:text-2xl shrink-0">
+          {summary.profile.name.charAt(0)}
+        </div>
+
+        {/* Info */}
+        <div className="flex-1 min-w-[190px]">
+          <h3 className="font-extrabold text-ink text-title uppercase tracking-tight truncate">
+            {maskName(summary.profile.name)}
+          </h3>
+          <div className="flex items-center gap-2 mt-2 flex-wrap">
+            {ongoingBatches.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-blue-700 bg-blue-50 rounded-full px-2.5 py-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                {ongoingBatches.length} Berlangsung
+              </span>
+            )}
+            {completedBatches.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-emerald-700 bg-emerald-50 rounded-full px-2.5 py-1">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {completedBatches.length} Selesai
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-gray-600 bg-gray-100 rounded-full px-2.5 py-1">
+              <Briefcase className="w-3.5 h-3.5" />
+              {allBatches.length} Total Batch
+            </span>
+          </div>
+        </div>
+
+        {/* Stats - always visible, wraps on small screens */}
+        <div className="order-3 lg:order-none w-full lg:w-auto shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Unit</p>
+              <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalUnits}</p>
+            </div>
+            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Pax</p>
+              <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalPax}</p>
+            </div>
+            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Modal</p>
+              <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums leading-none mt-1.5 whitespace-nowrap">
+                {maskValue(formatCurrency(stats.totalModal))}
+              </p>
+            </div>
+            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Kurang</p>
+              <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalKekurangan > 0 ? "text-red-600" : "text-gray-500")}>
+                {maskValue(formatCurrency(stats.totalKekurangan))}
+              </p>
+            </div>
+            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Profit</p>
+              <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalProfit > 0 ? "text-emerald-700" : "text-red-600")}>
+                {stats.totalProfit > 0 ? "+" : ""}{maskValue(formatCurrency(stats.totalProfit))}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="order-4 lg:order-none w-full lg:w-auto flex items-center justify-end gap-1 shrink-0 ml-auto">
+          <Link href={`/jastiper/${summary.profile.id}`} onClick={(e) => e.stopPropagation()}>
+            <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl text-gray-500 hover:text-blue-600 transition-colors">
+              <ExternalLink className="w-5 h-5" />
+            </Button>
+          </Link>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl text-gray-500 hover:text-red-500 transition-colors"
+            onClick={(e) => { e.stopPropagation(); onDelete(summary.profile.id); }}
+          >
+            <Trash2 className="w-5 h-5" />
+          </Button>
+          <div className={cn("w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-all duration-200", expanded ? "bg-blue-600 text-white rotate-180" : "bg-gray-100 text-gray-600")}>
+            <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Expanded Batch List */}
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-gray-100 bg-gray-50 p-4 sm:p-5">
+              {allBatches.length === 0 ? (
+                <p className="text-center text-sm font-bold text-gray-500 py-8">Tidak ada data batch</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+                  {allBatches.map((batch) => (
+                    <BatchCard key={batch.id} batch={batch} isSensorMode={isSensorMode} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export default function JastipersList() {
+  const [search, setSearch] = useState("");
+  const [batchStatus, setBatchStatus] = useState<BatchStatus>("all");
+  const [period, setPeriod] = useState("all");
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isSensorMode, setIsSensorMode] = useState(false);
+
+  const { toast } = useToast();
+  const { data, isLoading } = useJastiperSummaries();
+  const deleteMutation = useDeleteProfile();
+
+  const summaries: JastiperSummary[] = data?.summaries || [];
+
+  const handleDelete = (id: number) => {
+    if (confirm("Hapus jastiper ini beserta semua batch?")) {
+      deleteMutation.mutate(id, {
+        onSuccess: () => toast({ title: "Jastiper dihapus" }),
+        onError: () => toast({ title: "Gagal menghapus", variant: "destructive" }),
+      });
+    }
+  };
+
+  /** Bulan yang punya batch, terbaru dulu. */
+  const periodOptions = useMemo(() => {
+    const keys = new Set<string>();
+    for (const s of summaries) {
+      for (const b of s.batches || []) {
+        const key = periodKeyOf(b.departureDate);
+        if (key) keys.add(key);
+      }
+    }
+    return [...keys].sort().reverse();
+  }, [summaries]);
+
+  /**
+   * Periode membatasi batch yang dihitung: batch di luar periode dibuang dan
+   * statistik jastiper dihitung ulang dari batch yang tersisa, supaya kartu
+   * statistik dan daftar selalu memakai angka yang sama.
+   */
+  const scoped = useMemo<ScopedSummary[]>(() => {
+    return summaries
+      .map((s) => {
+        const batches = (s.batches || []).filter(
+          (b) => period === "all" || periodKeyOf(b.departureDate) === period,
+        );
+        const stats = batches.reduce(
+          (acc, b) => {
+            const f = b.finance;
+            if (!f) return acc;
+            return {
+              totalUnits: acc.totalUnits + (f.totalUnits || 0),
+              totalModal: acc.totalModal + (f.totalModal || 0),
+              totalKekurangan: acc.totalKekurangan + (f.totalKekurangan || 0),
+              totalProfit: acc.totalProfit + (f.profit || 0),
+              totalPax: acc.totalPax + (b.pax || 1),
+            };
+          },
+          { totalUnits: 0, totalModal: 0, totalKekurangan: 0, totalProfit: 0, totalPax: 0 },
+        );
+        return { profile: s.profile, batches, stats };
+      })
+      .filter((s) => s.batches.length > 0);
+  }, [summaries, period]);
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase().trim();
+    return scoped.filter((s) => {
+      if (q) {
+        const haystack = [
+          s.profile.name,
+          ...s.batches.flatMap((b) => [b.batchCode ?? "", b.batchName ?? ""]),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      if (batchStatus === "ongoing") {
+        return s.batches.some((b) => !isDone(b));
+      }
+      if (batchStatus === "completed") {
+        return s.batches.some((b) => isDone(b));
+      }
+      return true;
+    });
+  }, [scoped, search, batchStatus]);
+
+  // Global stats
+  const totalJastiper = scoped.length;
+  const totalBatch = scoped.reduce((acc, s) => acc + s.batches.length, 0);
+  const totalOngoing = scoped.reduce((acc, s) => acc + s.batches.filter((b) => !isDone(b)).length, 0);
+  const totalCompleted = scoped.reduce((acc, s) => acc + s.batches.filter((b) => isDone(b)).length, 0);
+  const totalUnit = scoped.reduce((acc, s) => acc + (s.stats.totalUnits || 0), 0);
+  const totalQuota = scoped.reduce(
+    (acc, s) => acc + s.batches.reduce((a, b) => a + (b.totalUnit || 0), 0),
+    0,
+  );
+  const totalModal = scoped.reduce((acc, s) => acc + (s.stats.totalModal || 0), 0);
+  // Total pax = jumlah orang yang membawa unit di seluruh batch yang tampil.
+  const totalPax = scoped.reduce((acc, s) => acc + (s.stats.totalPax || 0), 0);
+
+  // Profit dipisah per status batch: yang sudah selesai vs yang masih berjalan.
+  const profitSplit = useMemo(() => {
+    let modalSelesai = 0;
+    let profitSelesai = 0;
+    let modalOngoing = 0;
+    let profitOngoing = 0;
+    let paxSelesai = 0;
+    let paxOngoing = 0;
+    for (const s of scoped) {
+      for (const b of s.batches) {
+        const f = b.finance;
+        if (!f) continue;
+        if (isDone(b)) {
+          modalSelesai += f.totalModal || 0;
+          profitSelesai += f.profit || 0;
+          paxSelesai += b.pax || 1;
+        } else {
+          modalOngoing += f.totalModal || 0;
+          profitOngoing += f.profit || 0;
+          paxOngoing += b.pax || 1;
+        }
+      }
+    }
+    return { modalSelesai, profitSelesai, modalOngoing, profitOngoing, paxSelesai, paxOngoing };
+  }, [scoped]);
+
+  // Margin profit batch aktif terhadap modalnya (kasih persennya).
+  const ongoingMargin =
+    profitSplit.modalOngoing > 0 ? (profitSplit.profitOngoing / profitSplit.modalOngoing) * 100 : null;
+  const selesaiMargin =
+    profitSplit.modalSelesai > 0 ? (profitSplit.profitSelesai / profitSplit.modalSelesai) * 100 : null;
+
+  // Profit per pax: rata-rata profit tiap orang di tiap kelompok status.
+  const profitPerPaxSelesai =
+    profitSplit.paxSelesai > 0 ? profitSplit.profitSelesai / profitSplit.paxSelesai : null;
+  const profitPerPaxOngoing =
+    profitSplit.paxOngoing > 0 ? profitSplit.profitOngoing / profitSplit.paxOngoing : null;
+
+  const statCards: {
+    label: string;
+    value: string;
+    full: string;
+    note?: string;
+    money: boolean;
+    icon: LucideIcon;
+    color: string;
+    bg: string;
+  }[] = [
+    { label: "Total Jastiper", value: String(totalJastiper), full: String(totalJastiper), money: false, icon: Users, color: "text-blue-600", bg: "bg-blue-50" },
+    { label: "Batch Aktif", value: String(totalOngoing), full: String(totalOngoing), money: false, icon: Plane, color: "text-amber-600", bg: "bg-amber-50" },
+    { label: "Batch Selesai", value: String(totalCompleted), full: String(totalCompleted), money: false, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50" },
+    { label: "Total Batch", value: String(totalBatch), full: String(totalBatch), money: false, icon: Briefcase, color: "text-violet-600", bg: "bg-violet-50" },
+    {
+      label: "Total Pax",
+      value: String(totalPax),
+      full: String(totalPax),
+      note: totalBatch > 0 ? `${(totalPax / totalBatch).toFixed(1)} per batch` : undefined,
+      money: false,
+      icon: UserRound,
+      color: "text-cyan-600",
+      bg: "bg-cyan-50",
+    },
+    {
+      label: "Total Unit",
+      value: String(totalUnit),
+      full: String(totalUnit),
+      note: totalQuota > totalUnit ? `dari ${totalQuota} kuota` : undefined,
+      money: false,
+      icon: Package,
+      color: "text-sky-600",
+      bg: "bg-sky-50",
+    },
+    { label: "Total Modal", value: formatCompactCurrency(totalModal), full: formatCurrency(totalModal), money: true, icon: Wallet, color: "text-slate-700", bg: "bg-slate-100" },
+    {
+      label: "Total Profit (Selesai)",
+      value: formatCompactCurrency(profitSplit.profitSelesai),
+      full:
+        selesaiMargin != null
+          ? `${formatCurrency(profitSplit.profitSelesai)} (${formatPercent(selesaiMargin)} dari modal)`
+          : formatCurrency(profitSplit.profitSelesai),
+      note:
+        selesaiMargin != null
+          ? `${formatPercent(selesaiMargin)} modal${
+              profitPerPaxSelesai != null ? ` · ${formatCompactCurrency(profitPerPaxSelesai)}/pax` : ""
+            }`
+          : undefined,
+      money: true,
+      icon: CheckCircle2,
+      color: profitSplit.profitSelesai > 0 ? "text-emerald-700" : "text-red-600",
+      bg: "bg-emerald-50",
+    },
+    {
+      label: "Total Profit (Ongoing)",
+      value: formatCompactCurrency(profitSplit.profitOngoing),
+      full:
+        ongoingMargin != null
+          ? `${formatCurrency(profitSplit.profitOngoing)} (${formatPercent(ongoingMargin)} dari modal)`
+          : formatCurrency(profitSplit.profitOngoing),
+      note:
+        ongoingMargin != null
+          ? `${formatPercent(ongoingMargin)} modal${
+              profitPerPaxOngoing != null ? ` · ${formatCompactCurrency(profitPerPaxOngoing)}/pax` : ""
+            }`
+          : "tidak ada batch aktif",
+      money: true,
+      icon: TrendingUp,
+      color: profitSplit.profitOngoing > 0 ? "text-amber-600" : "text-red-600",
+      bg: "bg-amber-50",
+    },
+  ];
+
+  return (
+    <div className="space-y-6 md:space-y-8 pb-20">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 lg:gap-6">
+        <div>
+          <h1 className="text-display text-ink">
+            Database Jastiper
+          </h1>
+          <p className="text-body text-gray-500 mt-2">
+            Daftar semua jastiper dan batch
+          </p>
+        </div>
+        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <Button
+            variant={isSensorMode ? "default" : "outline"}
+            size="sm"
+            onClick={() => setIsSensorMode(!isSensorMode)}
+            className={cn(
+              "rounded-full px-4 sm:px-5 font-bold text-[10px] uppercase tracking-widest transition-all shadow-md",
+              isSensorMode ? "bg-red-600 hover:bg-red-700 text-white" : "bg-white border-gray-300 text-gray-700"
+            )}
+          >
+            {isSensorMode ? "Sensor: AKTIF" : "Sensor: OFF"}
+          </Button>
+          <Button
+            onClick={() => setIsAddOpen(true)}
+            className="rounded-full px-5 sm:px-6 font-bold text-sm gap-2 shadow-lg bg-blue-600 hover:bg-blue-700 text-white"
+          >
+            <Plus className="w-4 h-4" /> Tambah Jastiper
+          </Button>
+        </div>
+      </div>
+
+      {/* Stats Row */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        {statCards.map((stat) => (
+          <Card key={stat.label} className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
+            <CardContent className="p-3.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
+              <div className={cn("w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0", stat.bg)}>
+                <stat.icon className={cn("w-5 h-5", stat.color)} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider leading-tight">
+                  {stat.label}
+                </p>
+                <p
+                  className={cn(
+                    "font-extrabold text-slate-950 tabular-nums leading-none mt-1 truncate",
+                    stat.money ? "text-base sm:text-lg" : "text-lg sm:text-xl"
+                  )}
+                  title={stat.full}
+                >
+                  {stat.value}
+                </p>
+                {stat.note && (
+                  <p className="text-[10px] font-semibold text-gray-500 leading-tight mt-1 truncate" title={stat.note}>
+                    {stat.note}
+                  </p>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Filter Bar */}
+      <Card className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
+        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row items-stretch md:items-center gap-3 md:gap-4">
+          {/* Search */}
+          <div className="relative flex-1 w-full">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 text-gray-500" />
+            <Input
+              placeholder="Cari nama jastiper atau kode batch..."
+              className="pl-11 h-11 sm:h-12 rounded-xl border-gray-200 bg-gray-50 font-semibold text-slate-950 placeholder:text-gray-500 focus-visible:ring-blue-600"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          {/* Periode Filter */}
+          <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+            <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 text-gray-500 shrink-0" />
+            <Select value={period} onValueChange={setPeriod}>
+              <SelectTrigger className="h-11 sm:h-12 w-full md:w-[200px] rounded-xl border-gray-200 bg-gray-50 font-bold uppercase tracking-wider text-slate-950 text-xs sm:text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua periode</SelectItem>
+                {periodOptions.map((key) => (
+                  <SelectItem key={key} value={key}>
+                    {periodLabelOf(key)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Status Filter */}
+          <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
+            {[
+              { value: "all" as BatchStatus, label: "Semua" },
+              { value: "ongoing" as BatchStatus, label: "Berlangsung" },
+              { value: "completed" as BatchStatus, label: "Selesai" },
+            ].map((f) => (
+              <button
+                key={f.value}
+                onClick={() => setBatchStatus(f.value)}
+                className={cn(
+                  "px-4 sm:px-5 py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-widest transition-all whitespace-nowrap",
+                  batchStatus === f.value
+                    ? "bg-blue-600 text-white shadow-lg"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Result count */}
+      <div className="flex items-center justify-between">
+        <p className="text-xs sm:text-sm font-bold text-gray-500 uppercase tracking-widest">
+          Menampilkan {filtered.length} dari {totalJastiper} jastiper
+          {period !== "all" ? ` · ${periodLabelOf(period)}` : ""}
+        </p>
+      </div>
+
+      {/* Data List */}
+      {isLoading ? (
+        <div className="space-y-3 sm:space-y-4">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="bg-white rounded-2xl border border-gray-200 p-5 animate-pulse">
+              <div className="flex items-center gap-5">
+                <div className="w-12 h-12 rounded-xl bg-gray-100" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 bg-gray-100 rounded w-32" />
+                  <div className="h-3 bg-gray-100 rounded w-48" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="py-20 sm:py-24 text-center">
+          <Users className="w-14 h-14 sm:w-16 sm:h-16 text-gray-300 mx-auto mb-4" />
+          <h3 className="text-title font-semibold text-gray-500 uppercase tracking-tight">Tidak ada data</h3>
+          <p className="text-sm font-bold text-gray-500 mt-2">
+            {search ? "Coba kata kunci lain" : "Tambahkan jastiper pertama"}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((summary) => (
+            <JastiperRow
+              key={summary.profile.id}
+              summary={summary}
+              onDelete={handleDelete}
+              isSensorMode={isSensorMode}
+            />
+          ))}
+        </div>
+      )}
+
+      <JastiperProfileFormDialog open={isAddOpen} onOpenChange={setIsAddOpen} />
+    </div>
+  );
+}

@@ -1,0 +1,549 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: Jastiper Calendar API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: jastipers
+    description: Jastiper management
+  - name: ai
+    description: AI parsing
+  - name: auth
+    description: Authentication
+  - name: targets
+    description: Monthly targets
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          description: Invalid credentials
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthUser"
+        "401":
+          description: Unauthorized
+
+  /targets/{month}:
+    get:
+      operationId: getTarget
+      tags: [targets]
+      summary: Get targets for a month
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Month in YYYY-MM format
+      responses:
+        "200":
+          description: Target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthTarget"
+    put:
+      operationId: updateTarget
+      tags: [targets]
+      summary: Update targets for a month
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTargetBody"
+      responses:
+        "200":
+          description: Updated target
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthTarget"
+
+  /jastipers:
+    get:
+      operationId: listJastipers
+      tags: [jastipers]
+      summary: List all jastipers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          schema:
+            type: ["string", "null"]
+          description: Filter by month (YYYY-MM)
+        - name: year
+          in: query
+          schema:
+            type: ["integer", "null"]
+      responses:
+        "200":
+          description: List of jastipers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Jastiper"
+    post:
+      operationId: createJastiper
+      tags: [jastipers]
+      summary: Create a new jastiper
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JastiperInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Jastiper"
+
+  /jastipers/{id}:
+    get:
+      operationId: getJastiper
+      tags: [jastipers]
+      summary: Get a jastiper by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Jastiper
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Jastiper"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateJastiper
+      tags: [jastipers]
+      summary: Update a jastiper
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JastiperUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Jastiper"
+    delete:
+      operationId: deleteJastiper
+      tags: [jastipers]
+      summary: Delete a jastiper
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /jastipers/stats/monthly:
+    get:
+      operationId: getMonthlyStats
+      tags: [jastipers]
+      summary: Get monthly stats
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Month in YYYY-MM format
+      responses:
+        "200":
+          description: Monthly stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthlyStats"
+
+  /jastipers/stats/weekly:
+    get:
+      operationId: getWeeklyBreakdown
+      tags: [jastipers]
+      summary: Get weekly breakdown
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Weekly breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WeeklySlot"
+
+  /ai/parse:
+    post:
+      operationId: parseJastiperText
+      tags: [ai]
+      summary: Parse natural language text into jastiper data using AI
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ParseRequest"
+      responses:
+        "200":
+          description: Parsed jastiper data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseResult"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      required:
+        - token
+        - user
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/AuthUser"
+
+    AuthUser:
+      type: object
+      required:
+        - id
+        - email
+      properties:
+        id:
+          type: integer
+        email:
+          type: string
+
+    MonthTarget:
+      type: object
+      required:
+        - month
+        - monthlyTarget
+        - weeklyTarget
+      properties:
+        month:
+          type: string
+        monthlyTarget:
+          type: integer
+        weeklyTarget:
+          type: integer
+
+    UpdateTargetBody:
+      type: object
+      properties:
+        monthlyTarget:
+          type: integer
+        weeklyTarget:
+          type: integer
+
+    Jastiper:
+      type: object
+      required:
+        - id
+        - name
+        - destination
+        - departureDate
+        - createdAt
+        - iPhoneQuantity
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        destination:
+          type: string
+        departureDate:
+          type: string
+          format: date
+        purchaseDate:
+          type: ["string", "null"]
+          format: date
+        shippingDate:
+          type: ["string", "null"]
+          format: date
+        returnDate:
+          type: ["string", "null"]
+          format: date
+        trackingNumber:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [deal, berangkat, beli, kirim, selesai]
+        iPhoneModel:
+          type: ["string", "null"]
+        iPhoneQuantity:
+          type: integer
+          default: 1
+        createdAt:
+          type: string
+          format: date-time
+
+    JastiperInput:
+      type: object
+      required:
+        - name
+        - destination
+        - departureDate
+      properties:
+        name:
+          type: string
+        destination:
+          type: string
+        departureDate:
+          type: string
+          format: date
+        purchaseDate:
+          type: ["string", "null"]
+          format: date
+        shippingDate:
+          type: ["string", "null"]
+          format: date
+        returnDate:
+          type: ["string", "null"]
+          format: date
+        trackingNumber:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [deal, berangkat, beli, kirim, selesai]
+        iPhoneModel:
+          type: ["string", "null"]
+        iPhoneQuantity:
+          type: ["integer", "null"]
+
+    JastiperUpdate:
+      type: object
+      properties:
+        name:
+          type: ["string", "null"]
+        destination:
+          type: ["string", "null"]
+        departureDate:
+          type: ["string", "null"]
+          format: date
+        purchaseDate:
+          type: ["string", "null"]
+          format: date
+        shippingDate:
+          type: ["string", "null"]
+          format: date
+        returnDate:
+          type: ["string", "null"]
+          format: date
+        trackingNumber:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        status:
+          type: ["string", "null"]
+          enum: [deal, berangkat, beli, kirim, selesai, null]
+        iPhoneModel:
+          type: ["string", "null"]
+        iPhoneQuantity:
+          type: ["integer", "null"]
+
+    MonthlyStats:
+      type: object
+      required:
+        - month
+        - totalDeal
+        - target
+        - weeklyTarget
+        - progressPercent
+        - weeklyCount
+      properties:
+        month:
+          type: string
+        totalDeal:
+          type: integer
+        target:
+          type: integer
+        weeklyTarget:
+          type: integer
+        progressPercent:
+          type: number
+        weeklyCount:
+          type: array
+          items:
+            type: integer
+        statusBreakdown:
+          type: object
+          additionalProperties:
+            type: integer
+
+    WeeklySlot:
+      type: object
+      required:
+        - weekNumber
+        - weekLabel
+        - startDate
+        - endDate
+        - jastipers
+        - count
+      properties:
+        weekNumber:
+          type: integer
+        weekLabel:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        jastipers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Jastiper"
+        count:
+          type: integer
+
+    ParseRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+
+    ParseResult:
+      type: object
+      required:
+        - parsed
+      properties:
+        parsed:
+          $ref: "#/components/schemas/JastiperInput"
+        confidence:
+          type: number
+        rawResponse:
+          type: ["string", "null"]

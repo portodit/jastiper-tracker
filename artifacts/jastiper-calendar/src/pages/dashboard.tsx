@@ -1,0 +1,1459 @@
+import React, { useState, useMemo, useRef, useEffect } from "react";
+
+import { useLocation, Link } from "wouter";
+
+import { format, startOfMonth, addMonths, endOfMonth, eachDayOfInterval, isSameMonth, isToday, startOfWeek, endOfWeek, addDays, subDays, isSameDay, addWeeks, subWeeks, subMonths, startOfDay, isBefore, isAfter } from "date-fns";
+
+import { id as localeId } from "date-fns/locale";
+
+import {
+
+  Users,
+
+  Package,
+
+  TrendingUp,
+
+  ChevronLeft,
+
+  ChevronRight,
+
+  Plus,
+
+  Calendar,
+
+  Clock,
+
+  Plane,
+
+  MapPin,
+
+  ArrowRight,
+
+  Truck,
+
+  CheckCircle2,
+
+  AlertCircle,
+
+  History,
+
+  ArrowUpDown,
+
+  Target as TargetIcon,
+
+  Loader2,
+
+  Check,
+
+  X,
+
+  Sparkles,
+
+  Send,
+
+  MessageSquare,
+
+  Bot,
+
+  User as UserIcon,
+
+  ChevronDown,
+
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+import { Badge } from "@/components/ui/badge";
+
+import { Input } from "@/components/ui/input";
+
+import { Textarea } from "@/components/ui/textarea";
+
+import {
+
+  Dialog,
+
+  DialogContent,
+
+  DialogHeader,
+
+  DialogTitle,
+
+} from "@/components/ui/dialog";
+
+import {
+
+  useProfiles,
+
+  useBatches,
+
+  useUpdateBatch,
+
+  useTarget,
+
+  useUpdateTarget,
+
+  useParseJastiper,
+
+  useBatch,
+
+  api,
+
+  type JastiperProfile,
+
+  type JastiperBatch,
+
+} from "@/hooks/use-api";
+
+import { useToast } from "@/hooks/use-toast";
+
+import { cn, batchSeq } from "@/lib/utils";
+
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+import { BatchFormDialog } from "@/components/batch-form-dialog";
+
+
+
+// ─── Target Pill Component ───────────────────────────────────────────────────
+
+function TargetPill({ month, viewMode, selectedDate }: { month: string, viewMode: string, selectedDate: Date }) {
+
+  const { toast } = useToast();
+
+  const { data: targetData, isLoading } = useTarget(month);
+
+  const { data: batchesData } = useBatches();
+
+  const updateTarget = useUpdateTarget();
+
+  
+
+  const [isEditing, setIsEditing] = useState(false);
+
+  const [monthly, setMonthly] = useState("");
+
+  const [weekly, setWeekly] = useState("");
+
+
+
+  const now = new Date();
+
+  
+
+  const batchesToCount = (batchesData?.batches || []).filter(b => {
+
+    const compareDate = new Date(b.returnDate);
+
+    if (viewMode === "weekly") {
+
+       const wStart = startOfWeek(now, { weekStartsOn: 1 });
+
+       const wEnd = endOfWeek(now, { weekStartsOn: 1 });
+
+       return compareDate >= wStart && compareDate <= wEnd;
+
+    } else {
+
+       return isSameMonth(compareDate, new Date(`${month}-01`));
+
+    }
+
+  });
+
+
+
+  const totalDeal = batchesToCount.reduce((acc, b) => acc + ((b as any).totalUnit || 0), 0);
+
+  const target = viewMode === "weekly" ? (targetData?.weeklyTarget || 8) : (targetData?.monthlyTarget || 30);
+
+  const progress = Math.min((totalDeal / target) * 100, 100);
+
+
+
+  const handleSave = () => {
+
+    updateTarget.mutate(
+
+      { month, data: { monthlyTarget: parseInt(monthly), weeklyTarget: parseInt(weekly) } },
+
+      {
+
+        onSuccess: () => {
+
+          toast({ title: "Target diperbarui" });
+
+          setIsEditing(false);
+
+        }
+
+      }
+
+    );
+
+  };
+
+
+
+  if (isLoading) return <div className="h-20 w-48 bg-slate-50 animate-pulse rounded-2xl" />;
+
+
+
+  if (isEditing) {
+
+    return (
+
+      <Card className="border-none shadow-xl bg-white rounded-2xl ring-1 ring-slate-100 overflow-hidden">
+
+        <div className="p-5 flex items-center gap-4">
+
+          <div className="space-y-3">
+
+            <div className="flex items-center gap-3">
+
+              <span className="text-sm font-black uppercase text-slate-500 w-20">Bulanan</span>
+
+              <Input type="number" className="h-10 w-20 text-base font-black bg-slate-50 border-slate-200" value={monthly} onChange={e => setMonthly(e.target.value)} />
+
+            </div>
+
+            <div className="flex items-center gap-3">
+
+              <span className="text-sm font-black uppercase text-slate-500 w-20">Mingguan</span>
+
+              <Input type="number" className="h-10 w-20 text-base font-black bg-slate-50 border-slate-200" value={weekly} onChange={e => setWeekly(e.target.value)} />
+
+            </div>
+
+          </div>
+
+          <div className="flex flex-col gap-2">
+
+            <Button size="icon" className="h-10 w-10 rounded-xl" onClick={handleSave} disabled={updateTarget.isPending}>
+
+              {updateTarget.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+
+            </Button>
+
+            <Button size="icon" variant="ghost" className="h-10 w-10 rounded-xl text-slate-500 hover:text-slate-600" onClick={() => setIsEditing(false)}>
+
+              <X className="w-4 h-4" />
+
+            </Button>
+
+          </div>
+
+        </div>
+
+      </Card>
+
+    );
+
+  }
+
+
+
+  return (
+
+    <Card
+
+      className="border-none shadow-soft bg-white rounded-2xl ring-1 ring-slate-100 overflow-hidden cursor-pointer hover:shadow-md transition-all group"
+
+      onClick={() => {
+
+        setMonthly(String(targetData?.monthlyTarget || 30));
+
+        setWeekly(String(targetData?.weeklyTarget || 8));
+
+        setIsEditing(true);
+
+      }}
+
+    >
+
+      <div className="p-5 flex items-center gap-4">
+
+        <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+
+          <TargetIcon className="w-6 h-6" />
+
+        </div>
+
+        <div>
+
+          <div className="flex items-baseline gap-2">
+
+            <span className="text-3xl font-black text-black tabular-nums">{totalDeal}</span>
+
+            <span className="text-base font-bold text-slate-500">/ {target}</span>
+
+            <span className="text-sm font-black text-slate-500 uppercase ml-2 tracking-wider">KUOTA</span>
+
+          </div>
+
+          <div className="w-32 h-2 rounded-full bg-slate-100 mt-2 overflow-hidden">
+
+            <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${progress}%` }} />
+
+          </div>
+
+          <p className="text-sm font-bold text-slate-500 mt-2 uppercase tracking-tight">
+
+            {viewMode === "weekly" ? "Target Mingguan" : "Target Bulanan"}: <span className="text-primary font-black">{target} KUOTA</span>
+
+          </p>
+
+        </div>
+
+      </div>
+
+    </Card>
+
+  );
+
+}
+
+
+
+// ─── Chat Room Component ──────────────────────────────────────────────────
+
+interface Message {
+
+  id: string;
+
+  role: "user" | "bot";
+
+  content: string;
+
+  parsedData?: any;
+
+}
+
+
+
+function ChatRoom() {
+
+  const { toast } = useToast();
+
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const [text, setText] = useState("");
+
+  const [accumulatedData, setAccumulatedData] = useState<any>({});
+
+  const [messages, setMessages] = useState<Message[]>([
+
+    { id: "1", role: "bot", content: "Halo! Saya asisten Jastiper AI. Ketik Nama Jastiper dan Tujuan untuk mulai (misal: 'Adit mau ke China')." }
+
+  ]);
+
+  const parseJastiper = useParseJastiper();
+
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+
+
+  useEffect(() => {
+
+    if (scrollRef.current) {
+
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+
+    }
+
+  }, [messages, isExpanded]);
+
+
+
+  const handleSend = () => {
+
+    if (!text.trim() || parseJastiper.isPending) return;
+
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content: text };
+
+    setMessages(prev => [...prev, userMsg]);
+
+    const currentText = text;
+
+    setText("");
+
+    parseJastiper.mutate({ text: currentText, context: accumulatedData }, {
+
+      onSuccess: (data: any) => {
+
+        const botMsg: Message = { id: (Date.now() + 1).toString(), role: "bot", content: data.reply, parsedData: data.parsed };
+
+        setMessages(prev => [...prev, botMsg]);
+
+        const newData = { ...accumulatedData, ...data.parsed };
+
+        setAccumulatedData(newData);
+
+        if (data.isComplete) setIsConfirmOpen(true);
+
+      },
+
+      onError: () => {
+
+        toast({ title: "Gagal memproses AI", variant: "destructive" });
+
+      }
+
+    });
+
+  };
+
+
+
+  if (!isExpanded) {
+
+    return (
+
+      <div className="fixed bottom-8 right-8 z-[60] group" onClick={() => setIsExpanded(true)}>
+
+        <div className="absolute -top-12 right-0 bg-white px-4 py-2 rounded-xl shadow-xl border border-indigo-100 opacity-0 group-hover:opacity-100 transition-all transform translate-y-2 group-hover:translate-y-0 whitespace-nowrap">
+
+           <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">Klik untuk Chat AI</p>
+
+        </div>
+
+        <Button className="w-16 h-16 rounded-full shadow-2xl shadow-primary/40 flex items-center justify-center animate-in zoom-in-50 duration-300">
+
+           <Sparkles className="w-7 h-7" />
+
+        </Button>
+
+      </div>
+
+    );
+
+  }
+
+
+
+  return (
+
+    <Card className="fixed bottom-8 right-8 z-[60] w-[400px] border-none shadow-2xl bg-white rounded-[2.5rem] ring-1 ring-slate-200 overflow-hidden flex flex-col h-[550px] animate-in slide-in-from-bottom-5 duration-300">
+
+      <div className="bg-indigo-600 px-8 py-5 border-b border-indigo-700 flex items-center justify-between shadow-lg">
+
+        <div className="flex items-center gap-3">
+
+          <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-white"><Bot className="w-4 h-4" /></div>
+
+          <span className="text-sm font-black uppercase tracking-widest text-white italic">Asisten Jastiper</span>
+
+        </div>
+
+        <div className="flex items-center gap-2 relative z-10">
+
+           <Badge className="bg-indigo-400/30 text-white border-none text-[9px] font-black uppercase tracking-tighter">Online</Badge>
+
+           <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-white hover:bg-white/10" onClick={() => setIsExpanded(false)}><X className="w-4 h-4" /></Button>
+
+        </div>
+
+      </div>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar bg-slate-50/30">
+
+        {messages.map((m) => (
+
+          <div key={m.id} className={cn("flex items-start gap-3", m.role === "user" ? "flex-row-reverse" : "flex-row")}>
+
+            <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm", m.role === "user" ? "bg-primary text-white" : "bg-white border text-indigo-500")}>{m.role === "user" ? <UserIcon className="w-4 h-4" /> : <Bot className="w-4 h-4" />}</div>
+
+            <div className={cn("max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-sm", m.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white text-slate-700 rounded-tl-none border")}>{m.content}</div>
+
+          </div>
+
+        ))}
+
+        {parseJastiper.isPending && <div className="flex items-center gap-2 text-indigo-400"><Loader2 className="w-4 h-4 animate-spin" /><span className="text-[10px] font-black uppercase tracking-widest">AI sedang berpikir...</span></div>}
+
+      </div>
+
+      <div className="p-5 bg-white border-t border-slate-100 flex gap-3 items-end">
+
+        <Textarea placeholder="Ketik balasan Anda..." className="flex-1 resize-none bg-slate-50 border-none rounded-2xl text-sm font-medium focus:ring-primary/10 transition-all p-4 h-14 min-h-0" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }} />
+
+        <Button className="h-14 w-14 rounded-2xl shadow-xl shadow-primary/20 shrink-0 p-0" disabled={!text.trim() || parseJastiper.isPending} onClick={handleSend}><Send className="w-5 h-5" /></Button>
+
+      </div>
+
+      <Dialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
+
+        <DialogContent className="rounded-[2.5rem] p-10 max-w-lg">
+
+          <DialogHeader><DialogTitle className="text-2xl font-black text-black">Konfirmasi Data AI</DialogTitle></DialogHeader>
+
+          {accumulatedData && (
+
+            <div className="space-y-6 mt-4">
+
+              <div className="grid grid-cols-2 gap-4">
+
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{accumulatedData.name || "-"}</p></div>
+
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{accumulatedData.destination || "-"}</p></div>
+
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{accumulatedData.departureDate || "-"}</p></div>
+
+                <div className={cn("p-4 rounded-2xl border", !accumulatedData.returnDate ? "bg-orange-50 border-orange-200" : "bg-slate-50")}><p className="text-[9px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{accumulatedData.returnDate || "BELUM ADA DATA"}</p>{!accumulatedData.returnDate && <Badge className="bg-orange-500 text-[8px] font-black uppercase mt-1 border-none">Harap Isi Manual!</Badge>}</div>
+
+              </div>
+
+              <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10"><p className="text-[9px] font-black text-primary uppercase">Metode & Unit</p><p className="font-black text-black uppercase text-xs mt-1">{accumulatedData.procurementMethod || "-"} | {accumulatedData.unitQuantity || 0} UNIT</p></div>
+
+              <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" onClick={() => { setIsConfirmOpen(false); setAccumulatedData({}); setMessages([{ id: "1", role: "bot", content: "Data berhasil dikonfirmasi! Ketik data jastiper baru jika ingin menambah lagi." }]); }}>Proses & Masukkan ke Sistem</Button>
+
+            </div>
+
+          )}
+
+        </DialogContent>
+
+      </Dialog>
+
+    </Card>
+
+  );
+
+}
+
+
+
+// ─── Formatting & Helper ──────────────────────────────────────────────────────────────
+
+function CountryFlag({ country, className }: { country?: string | null; className?: string }) {
+
+  if (!country) return <Plane className={cn("w-5 h-5", className)} />;
+
+  const c = country.toLowerCase();
+
+  if (c.includes("china") || c.includes("chongqing") || c.includes("guangzhou") || c.includes("shenzhen")) {
+
+    return <img src="/flags/chinese-flag.png" alt="China" className={cn("w-10 h-7 object-cover rounded-sm", className)} />;
+
+  }
+
+  if (c.includes("japan") || c.includes("tokyo") || c.includes("osaka")) {
+
+    return <img src="/flags/japan.png" alt="Japan" className={cn("w-10 h-7 object-cover rounded-sm", className)} />;
+
+  }
+
+  return <Plane className={cn("w-5 h-5", className)} />;
+
+}
+
+
+
+function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selectedDay, maskName, isActivityDone }: {
+
+  maskName: (n: string) => string;
+
+  day: Date;
+
+  isCurrentMonth: boolean;
+
+  onClick: () => void;
+
+  activities: any[];
+
+  viewMode: string;
+
+  selectedDay: Date | null;
+
+  isActivityDone: (a: any) => boolean;
+
+}) {
+
+  const isSelected = selectedDay && isSameDay(day, selectedDay);
+
+  return (
+
+    <div onClick={onClick} className={cn("min-h-[100px] p-3 border rounded-xl transition-all cursor-pointer hover:bg-blue-50/50 group relative", isToday(day) ? "bg-blue-50 border-blue-200 ring-1 ring-blue-200" : "bg-white border-slate-200", !isCurrentMonth && "opacity-40", viewMode === "weekly" && "min-h-[120px]", isSelected && "bg-blue-100 border-blue-400 ring-2 ring-blue-300")}>
+
+      <div className={cn("text-base font-black mb-2 flex items-center justify-between", isToday(day) ? "text-blue-600" : "text-black")}>
+
+        <span>{format(day, "d")}</span>
+
+        {isToday(day) && <div className="w-2 h-2 rounded-full bg-blue-600" />}
+
+        {isSelected && <div className="w-2 h-2 rounded-full bg-blue-500" />}
+
+      </div>
+
+      <div className="space-y-1">
+
+        {activities.length > 2 ? (
+
+          <Badge variant="secondary" className="w-full bg-slate-100 text-slate-700 border-slate-200 font-bold text-[10px] py-1 mb-1">{activities.length}+ AKTIVITAS</Badge>
+
+        ) : activities.map((activity, idx) => {
+
+          const done = isActivityDone(activity);
+          let config = { color: "bg-slate-100 text-slate-700 border-slate-200", label: activity.label };
+
+          if (activity.activityType === "berangkat") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-blue-600 text-white", label: "Brkt" };
+          else if (activity.activityType === "pulang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-500 text-white", label: "Plng" };
+          else if (activity.activityType === "pembelian_unit") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-500 text-white", label: "Beli" };
+          else if (activity.activityType === "transfer_uang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-purple-500 text-white", label: "TfU" };
+          else if (activity.activityType === "pelunasan_biaya") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-rose-500 text-white", label: "Lns" };
+
+          return (<div key={idx} className={cn("px-2 py-1 rounded-lg text-[9px] font-semibold border truncate transition-transform active:scale-95", config.color)}>{config.label}: {maskName(activity.profile?.name || "Jastiper")}</div>);
+
+        })}
+
+      </div>
+
+    </div>
+
+  );
+
+}
+
+
+
+function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onToggleDone: (activity: any) => void; maskName: (n: string) => string; }) {
+
+  const [, setLocation] = useLocation();
+
+  const [clickCount, setClickCount] = useState(0);
+
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const isDone = activity.activityType === "berangkat" ? activity.batch.status !== "deal" : activity.activityType === "pulang" ? (activity.batch.status === "selesai" || activity.batch.status === "sampai") : activity.isCompleted;
+
+  const typeLabel = activity.label || activity.activityType.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+
+  const displayLocation = activity.batch.city && activity.batch.country
+    ? `${activity.batch.city}, ${activity.batch.country}`
+    : activity.batch.country || "Trip";
+  const unitCount = activity.batch.unitCount || 0;
+
+  const handleClick = () => {
+
+    if (isDone) { setLocation(`/batch/${batchSeq(activity.batch.batchCode)}`); return; }
+
+    if (clickTimerRef.current) { clearTimeout(clickTimerRef.current); setClickCount(0); }
+
+    const newCount = clickCount + 1; setClickCount(newCount);
+
+    if (newCount === 2) { setShowConfirm(true); setClickCount(0); }
+
+    else { clickTimerRef.current = setTimeout(() => { setClickCount(0); }, 400); }
+
+  };
+
+  return (
+
+    <>
+
+      <div onClick={handleClick} className={cn("flex items-center gap-4 p-5 rounded-2xl border transition-all cursor-pointer group shadow-sm", isDone ? "bg-emerald-50 border-emerald-200" : "bg-white border-slate-200 hover:border-blue-400")}>
+
+        <div className={cn("w-16 h-11 rounded-lg flex items-center justify-center shrink-0 border overflow-hidden", isDone ? "bg-white border-emerald-200" : "bg-white border-slate-200")}>
+          <CountryFlag country={activity.batch.country || activity.batch.batchName} className="w-10 h-7 object-cover rounded-sm" />
+        </div>
+
+        <div className="flex-1 min-w-0">
+
+          <div className="flex items-center justify-between mb-2">
+
+            <h4 className={cn("font-black text-xl truncate transition-colors leading-tight text-black", !isDone && "group-hover:text-blue-600")}>{typeLabel} {displayLocation}</h4>
+
+            {isDone && <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />}
+
+          </div>
+
+          <div className="flex items-center gap-3">
+
+            <span className={cn("font-black text-base", isDone ? "text-black/60" : "text-black")}>{maskName(activity.profile?.name || "Jastiper")}</span>
+
+            <span className="text-black/40">•</span>
+
+            <span className={cn("font-bold text-sm", isDone ? "text-black/60" : "text-black/70")}>{format(activity.activityDate, "dd MMM yyyy")}</span>
+
+          </div>
+
+          <div className="flex items-center gap-2 mt-2">
+            <div className={cn("whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 hover-elevate border-transparent shadow-xs border-none font-black text-[10px] uppercase tracking-tight", isDone ? "bg-slate-100 text-slate-600" : "bg-blue-100 text-blue-700")}>{displayLocation}</div>
+            <div className={cn("whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 hover-elevate border-transparent shadow-xs border-none font-black text-[10px] uppercase tracking-tight", isDone ? "bg-slate-100 text-slate-600" : "bg-orange-100 text-orange-700")}>{unitCount} UNIT</div>
+          </div>
+
+        </div>
+
+        <button className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border border-transparent h-10 w-10 rounded-full shrink-0", isDone ? "text-emerald-400 hover:text-emerald-700" : "text-slate-300 hover:text-blue-500")} onClick={(e) => { e.stopPropagation(); setLocation(`/batch/${activity.batch.id}`); }}>
+          <ArrowRight className="w-5 h-5" />
+        </button>
+
+      </div>
+
+      <Dialog open={showConfirm} onOpenChange={setShowConfirm}>
+
+        <DialogContent className="rounded-3xl p-8 max-w-md">
+
+          <DialogHeader><DialogTitle className="text-2xl font-black text-black text-center">Konfirmasi Aktivitas</DialogTitle></DialogHeader>
+
+          <div className="text-center py-6 space-y-4">
+
+            <p className="text-lg font-medium text-black">Apakah aktivitas ini sudah dicek/diproses?</p>
+
+            <div className="bg-blue-50 p-4 rounded-2xl border border-blue-100">
+
+              <p className="font-black text-lg text-black">{typeLabel} {displayLocation}</p>
+
+              <p className="font-bold text-base text-black/70">{maskName(activity.profile?.name || "Jastiper")}</p>
+
+            </div>
+
+          </div>
+
+          <div className="flex gap-3">
+
+            <Button variant="outline" className="flex-1 h-12 rounded-2xl font-black text-base" onClick={() => setShowConfirm(false)}>Belum</Button>
+
+            <Button className="flex-1 h-12 rounded-2xl font-black text-base" onClick={() => { setShowConfirm(false); onToggleDone(activity); }}>Ya, Sudah</Button>
+
+          </div>
+
+        </DialogContent>
+
+      </Dialog>
+
+    </>
+
+  );
+
+}
+
+
+
+// ─── Main Dashboard ─────────────────────────────────────────────────────────
+
+export default function Dashboard() {
+
+  const [currentDate, setCurrentDate] = useState(new Date());
+
+  const [viewMode, setViewMode] = useState<"weekly" | "monthly">("monthly");
+
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+
+  const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
+
+  const [isSensorMode, setIsSensorMode] = useState(false);
+
+  const [sortConfig, setSortConfig] = useState<{ key: string, direction: "asc" | "desc" } | null>({ key: "default", direction: "asc" });
+
+  const [countryFilter, setCountryFilter] = useState<string>("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "berangkat" | "pulang" | "pembelian_unit" | "transfer_uang" | "pelunasan_biaya">("all");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [showCompleted, setShowCompleted] = useState<"ongoing" | "completed" | "all">("ongoing");
+
+  const [showCompletedClickCount, setShowCompletedClickCount] = useState(0);
+  const showCompletedTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const handleShowCompletedClick = () => {
+    if (showCompletedTimerRef.current) {
+      clearTimeout(showCompletedTimerRef.current);
+      setShowCompletedClickCount((c) => c + 1);
+      if (showCompletedClickCount + 1 >= 2) {
+        // Double click — show all
+        setShowCompleted("all");
+        setShowCompletedClickCount(0);
+        return;
+      }
+      showCompletedTimerRef.current = null;
+    }
+    if (showCompleted === "ongoing") {
+      setShowCompleted("completed");
+    } else if (showCompleted === "completed") {
+      setShowCompleted("ongoing");
+    } else {
+      setShowCompleted("ongoing");
+    }
+    showCompletedTimerRef.current = setTimeout(() => {
+      setShowCompletedClickCount(0);
+      showCompletedTimerRef.current = null;
+    }, 400);
+  };
+
+  const [weeklyUnits, setWeeklyUnits] = useState<{name: string, qty: number, details: {jastiper: string, batch: string, qty: number}[]}[]>([]);
+
+  const [isLoadingWeekly, setIsLoadingWeekly] = useState(false);
+
+  const [summarySort, setSummarySort] = useState<"qty-asc" | "qty-desc">("qty-desc");
+
+  const [expandedRow, setExpandedRow] = useState<string | null>(null);
+
+
+
+  const { data: profilesData } = useProfiles();
+
+  const { data: batchesData } = useBatches();
+
+  const updateBatch = useUpdateBatch();
+
+  const { toast } = useToast();
+
+  const profiles = profilesData?.profiles || [];
+
+  const batches = batchesData?.batches || [];
+
+
+
+  const monthStart = startOfMonth(currentDate);
+
+  const monthEnd = endOfMonth(currentDate);
+
+  const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
+
+  const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
+
+
+
+  const maskName = (name: string) => {
+
+    if (!isSensorMode) return name;
+
+    return name ? name.charAt(0) + "*".repeat(Math.max(0, name.length - 1)).substring(0, 5) : "";
+
+  };
+
+
+
+    const allJastipers = useMemo(() => {
+    const result: any[] = [];
+    profiles.forEach(p => {
+      const pBatches = batches.filter(b => b.profileId === p.id);
+      pBatches.forEach((batch, idx) => {
+        const daysUntilIndo = Math.ceil((new Date(batch.returnDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
+        result.push({ 
+          profile: p, 
+          batch, 
+          totalUnits: (batch as any).unitCount || 0, 
+          city: batch.city, 
+          country: batch.country, 
+          daysUntilIndo: Math.max(0, daysUntilIndo),
+          isCompleted: batch.status === "selesai" || batch.status === "tutup"
+        });
+      });
+    });
+    return result;
+  }, [profiles, batches]);
+
+
+
+  const activeBatchesCount = batches.filter(b => {
+
+    const now = new Date();
+
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+    const departure = new Date(b.departureDate).toISOString().slice(0, 10);
+
+    const returns = new Date(b.returnDate).toISOString().slice(0, 10);
+
+    return departure <= today && returns >= today;
+
+  }).length;
+
+
+
+  const fetchWeeklySummary = async (overrideMode?: "weekly" | "monthly") => {
+
+    setIsLoadingWeekly(true);
+
+    const targetMode = overrideMode || viewMode;
+
+    try {
+
+      const batchesForSummary = batches.filter(b => {
+
+        const compareDate = new Date(b.returnDate);
+
+        return targetMode === "weekly" ? (compareDate >= weekStart && compareDate <= weekEnd) : isSameMonth(compareDate, currentDate);
+
+      });
+
+      if (batchesForSummary.length === 0) { setWeeklyUnits([]); setIsSummaryOpen(true); return; }
+
+      const results = await Promise.allSettled(batchesForSummary.map(b => api.getBatch(b.id)));
+
+      const aggregation: Record<string, { qty: number, details: {jastiper: string, batch: string, qty: number}[] }> = {};
+
+      const cleanName = (n: string) => n.replace(/\\(.*?RMB\\)/gi, '').replace(/\\s+/g, ' ').trim().toUpperCase();
+
+      results.forEach(res => {
+
+        if (res.status === "fulfilled" && res.value) {
+
+          const detail = res.value;
+
+          const jastiperName = detail.profile?.name || "Unknown";
+
+          const batchName = detail.batch?.batchName || "Trip";
+
+          if (detail.costs) {
+
+            detail.costs.forEach(cost => {
+
+              if (cost.category === "Modal Unit (Stok)") {
+
+                const key = cleanName(cost.itemName);
+
+                const qty = Number(cost.quantity) || 1;
+
+                if (!aggregation[key]) aggregation[key] = { qty: 0, details: [] };
+
+                aggregation[key].qty += qty;
+
+                aggregation[key].details.push({ jastiper: jastiperName, batch: batchName, qty });
+
+              }
+
+            });
+
+          }
+
+        }
+
+      });
+
+      setWeeklyUnits(Object.entries(aggregation).map(([name, data]) => ({ name, qty: data.qty, details: data.details })));
+
+      setIsSummaryOpen(true);
+
+    } catch (err) {
+
+      toast({ title: "Gagal memuat rekap unit", description: err instanceof Error ? err.message : String(err), variant: "destructive" });
+
+    } finally {
+
+      setIsLoadingWeekly(false);
+
+    }
+
+  };
+
+
+
+  const getActivitiesForDate = (date: Date) => {
+    const activities: any[] = [];
+    batches.forEach((batch) => {
+      const dep = new Date(batch.departureDate), ret = new Date(batch.returnDate), profile = profiles.find(p => p.id === batch.profileId);
+
+      const showBerangkat = activityFilter === "all" || activityFilter === "berangkat";
+      const showPulang = activityFilter === "all" || activityFilter === "pulang";
+      const showPembelian = activityFilter === "all" || activityFilter === "pembelian_unit";
+      const showTransfer = activityFilter === "all" || activityFilter === "transfer_uang";
+      const showPelunasan = activityFilter === "all" || activityFilter === "pelunasan_biaya";
+
+      if (showBerangkat && isSameDay(dep, date)) activities.push({ batch, profile, activityDate: dep, activityType: "berangkat", label: "Berangkat" });
+      if (showPulang && isSameDay(ret, date)) activities.push({ batch, profile, activityDate: ret, activityType: "pulang", label: "Pulang ke Indo" });
+
+      (batch.optionalEvents || []).forEach((ev: any) => {
+        if (!ev.date) return;
+        const evDate = new Date(ev.date);
+        if (!isSameDay(evDate, date)) return;
+        if ((ev.type === "transfer_uang" || ev.type === "pembelian_unit" || ev.type === "pelunasan_biaya")) {
+          if (ev.type === "transfer_uang" && showTransfer) activities.push({ batch, profile, activityDate: evDate, activityType: "transfer_uang", label: "Transfer Uang", isCompleted: ev.isCompleted, _originalDate: ev.date });
+          if (ev.type === "pembelian_unit" && showPembelian) activities.push({ batch, profile, activityDate: evDate, activityType: "pembelian_unit", label: "Pembelian Unit", isCompleted: ev.isCompleted, _originalDate: ev.date });
+          if (ev.type === "pelunasan_biaya" && showPelunasan) activities.push({ batch, profile, activityDate: evDate, activityType: "pelunasan_biaya", label: "Pelunasan Biaya", isCompleted: ev.isCompleted, _originalDate: ev.date });
+        }
+      });
+    });
+    return activities;
+  };
+
+
+
+  const isActivityDone = (a: any) =>
+    a.activityType === "berangkat" ? a.batch.status !== "deal"
+    : a.activityType === "pulang" ? (a.batch.status === "selesai" || a.batch.status === "sampai")
+    : a.isCompleted;
+
+  const handleToggleDone = async (activity: any) => {
+
+    if (activity.activityType === "berangkat" || activity.activityType === "pulang") {
+      const currentStatus = activity.batch.status;
+      let newStatus = currentStatus === "deal" ? "berangkat" : currentStatus === "berangkat" ? "sampai" : "selesai";
+      try {
+        await updateBatch.mutateAsync({ id: activity.batch.id, data: { status: newStatus as any } });
+        toast({ title: "Status Diperbarui" });
+      } catch { toast({ title: "Gagal", variant: "destructive" }); }
+    } else {
+      // optional event: toggle isCompleted
+      const currentEvents = activity.batch.optionalEvents || [];
+      const idx = currentEvents.findIndex((e: any) => e.date === activity._originalDate && e.type === activity.activityType);
+      if (idx === -1) { toast({ title: "Event tidak ditemukan", variant: "destructive" }); return; }
+      const updatedEvents = [...currentEvents];
+      updatedEvents[idx] = { ...updatedEvents[idx], isCompleted: !updatedEvents[idx].isCompleted };
+      try {
+        await updateBatch.mutateAsync({ id: activity.batch.id, data: { optionalEvents: updatedEvents } });
+        toast({ title: "Aktivitas ditandai selesai" });
+      } catch { toast({ title: "Gagal", variant: "destructive" }); }
+    }
+
+  };
+
+
+
+  const getFilteredJastipers = () => {
+
+    let result = allJastipers.filter(item => showCompleted === "all" ? true : showCompleted === "completed" ? item.isCompleted : !item.isCompleted);
+
+    if (viewMode === "monthly" && selectedDay) {
+
+      const batchIds = new Set(getActivitiesForDate(selectedDay).map(a => a.batch.id));
+
+      result = result.filter(item => batchIds.has(item.batch.id));
+
+    } else if (viewMode === "weekly") {
+
+      const weekBatches = new Set(eachDayOfInterval({ start: weekStart, end: weekEnd }).flatMap(d => getActivitiesForDate(d)).map(a => a.batch.id));
+
+      result = result.filter(item => weekBatches.has(item.batch.id));
+
+    }
+
+    if (countryFilter !== "all") result = result.filter(i => i.country === countryFilter);
+
+    if (sortConfig) {
+
+      result = [...result].sort((a, b) => {
+
+        let aVal, bVal;
+
+        if (sortConfig.key === "default") {
+          const aComplete = a.totalUnits >= (a.batch.totalUnit || 0);
+          const bComplete = b.totalUnits >= (b.batch.totalUnit || 0);
+          if (aComplete !== bComplete) return aComplete ? 1 : -1;
+          const aEv = (a.batch.optionalEvents || []).find((e: any) => e.type === "kirim_hp" || e.type === "pengiriman");
+          const bEv = (b.batch.optionalEvents || []).find((e: any) => e.type === "kirim_hp" || e.type === "pengiriman");
+          const aTime = aEv ? new Date(aEv.date).getTime() : Infinity;
+          const bTime = bEv ? new Date(bEv.date).getTime() : Infinity;
+          return aTime - bTime;
+        } else if (sortConfig.key === "optionalEvents") {
+          const aEv = (a.batch.optionalEvents || []).find((e: any) => e.type === "kirim_hp" || e.type === "pengiriman");
+          const bEv = (b.batch.optionalEvents || []).find((e: any) => e.type === "kirim_hp" || e.type === "pengiriman");
+          aVal = aEv ? new Date(aEv.date).getTime() : 0;
+          bVal = bEv ? new Date(bEv.date).getTime() : 0;
+        } else if (sortConfig.key === "status") {
+          aVal = a.totalUnits >= (a.batch.totalUnit || 0) ? 1 : 0;
+          bVal = b.totalUnits >= (b.batch.totalUnit || 0) ? 1 : 0;
+        } else {
+          aVal = a.daysUntilIndo;
+          bVal = b.daysUntilIndo;
+        }
+
+        return sortConfig.direction === "asc" ? (aVal > bVal ? 1 : -1) : (aVal < bVal ? 1 : -1);
+
+      });
+
+    }
+
+    return result;
+
+  };
+
+
+
+  const toggleSort = (key: string) => setSortConfig(sortConfig?.key === key ? (sortConfig.direction === "asc" ? { key, direction: "desc" } : null) : { key, direction: "asc" });
+
+
+
+  const getDateRangeLabel = () => {
+
+    if (viewMode === "monthly" && selectedDay) return format(selectedDay, "dd MMM yyyy");
+
+    if (viewMode === "weekly") return `${format(weekStart, "dd MMM")} - ${format(weekEnd, "dd MMM yyyy")}`;
+
+    return format(currentDate, "MMMM yyyy", { locale: localeId });
+
+  };
+
+
+
+  const paginatedJastipers = getFilteredJastipers().slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  const totalPages = Math.ceil(getFilteredJastipers().length / itemsPerPage);
+
+  const currentActivities = (viewMode === "monthly" && selectedDay)
+    ? getActivitiesForDate(selectedDay).filter(a => (activityFilter === "all" || a.activityType === activityFilter) && !isActivityDone(a))
+    : eachDayOfInterval({ start: viewMode === "weekly" ? weekStart : monthStart, end: viewMode === "weekly" ? weekEnd : monthEnd })
+        .flatMap(d => getActivitiesForDate(d))
+        .filter(a => (activityFilter === "all" || a.activityType === activityFilter) && !isActivityDone(a));
+
+
+
+  let calendarDays = eachDayOfInterval({ start: startOfWeek(viewMode === "monthly" ? monthStart : weekStart, { weekStartsOn: 1 }), end: endOfWeek(viewMode === "monthly" ? monthEnd : weekEnd, { weekStartsOn: 1 }) });
+
+
+
+  return (
+
+    <div className="space-y-8 pb-20">
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+
+        <div><h1 className="text-display text-ink">DASHBOARD</h1><p className="text-body text-gray-500 mt-2">Sistem Monitoring Jastiper</p></div>
+
+        <Button className="rounded-2xl font-black text-sm uppercase tracking-wider h-14 px-10 shadow-lg" onClick={() => setIsBatchFormOpen(true)}><Plus className="w-5 h-5 mr-2" /> Batch Baru</Button>
+
+      </div>
+
+
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+
+        <div className="xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+
+          {[
+
+            { label: "Aktif", value: activeBatchesCount, icon: Plane, color: "text-blue-600", bg: "bg-blue-50" },
+
+            { label: "Dikirim", value: batches.filter(b => b.status === "kirim").length, icon: Truck, color: "text-orange-600", bg: "bg-orange-50" },
+
+            { label: "Selesai", value: batches.filter(b => b.status === "selesai" && isSameMonth(new Date(b.returnDate), new Date())).length, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50" },
+
+            { label: "Mitra", value: profiles.length, icon: Users, color: "text-primary", bg: "bg-primary/5" },
+
+          ].map((stat, i) => (
+
+            <Card key={i} className="border-none shadow-soft overflow-hidden group bg-white ring-1 ring-slate-100">
+
+              <CardContent className="p-5 flex items-center gap-4">
+
+                <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center shrink-0", stat.bg)}><stat.icon className={cn("w-6 h-6", stat.color)} /></div>
+
+                <div><p className="text-sm font-black text-slate-500 uppercase tracking-wider leading-none">{stat.label}</p><p className="text-3xl font-black text-black mt-2 leading-none tabular-nums">{stat.value}</p></div>
+
+              </CardContent>
+
+            </Card>
+
+          ))}
+
+        </div>
+
+        <div className="xl:col-span-4"><TargetPill month={format(currentDate, "yyyy-MM")} viewMode={viewMode} selectedDate={currentDate} /></div>
+
+      </div>
+
+
+
+      <div className="space-y-6">
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 w-full">
+
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border shadow-inner w-fit">
+              {["monthly", "weekly"].map((v) => (<button key={v} onClick={() => setViewMode(v as any)} className={cn("px-8 py-3 rounded-xl text-sm font-black uppercase tracking-wider transition-all", viewMode === v ? "bg-blue-600 text-white shadow-md" : "text-slate-600 hover:text-slate-800")}>{v === "monthly" ? "Bulanan" : "Mingguan"}</button>))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 bg-slate-100/50 p-1.5 rounded-2xl border border-slate-200 shadow-inner">
+              {[
+                { id: "all", label: "Semua", color: "text-black", hover: "hover:bg-white", always: true },
+                { id: "berangkat", label: "Berangkat", color: "text-blue-600", hover: "hover:bg-blue-50", always: true },
+                { id: "pulang", label: "Pulang", color: "text-emerald-700", hover: "hover:bg-emerald-50", always: true },
+                { id: "pembelian_unit", label: "Pembelian Unit", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pembelian_unit" && e.date)) },
+                { id: "transfer_uang", label: "Transfer Uang", color: "text-purple-600", hover: "hover:bg-purple-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "transfer_uang" && e.date)) },
+                { id: "pelunasan_biaya", label: "Pelunasan Biaya", color: "text-rose-600", hover: "hover:bg-rose-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pelunasan_biaya" && e.date)) }
+              ].filter(f => (f as any).always || (f as any).check).map((f: any) => (
+                <button
+                  key={f.id}
+                  onClick={() => setActivityFilter(f.id as any)}
+                  className={cn(
+                    "inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all min-h-8 px-3 rounded-xl font-black text-[10px] uppercase tracking-wider",
+                    activityFilter === f.id
+                      ? "bg-white text-black shadow-sm border border-slate-200"
+                      : cn("border border-transparent", f.color, f.hover)
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+
+          <div className="lg:col-span-7 space-y-5">
+
+            <div className="flex items-center justify-between">
+
+              <h2 className="text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Calendar className="w-5 h-5" /></div>{viewMode === "monthly" ? "Kalender Bulanan" : "Kalender Mingguan"}</h2>
+
+              <div className="flex items-center gap-2 relative z-10">
+
+                <Button variant="outline" size="icon" className="h-10 w-10 rounded-xl" onClick={() => setCurrentDate(viewMode === "monthly" ? subMonths(currentDate, 1) : subWeeks(currentDate, 1))}><ChevronLeft className="w-4 h-4" /></Button>
+
+                <div className="bg-slate-50 px-5 py-2 rounded-xl border border-slate-100 min-w-[160px] text-center font-black uppercase tracking-wider text-slate-600">{format(currentDate, "MMMM yyyy", { locale: localeId })}</div>
+
+                <Button variant="outline" size="icon" className="h-10 w-10 rounded-xl" onClick={() => setCurrentDate(viewMode === "monthly" ? addMonths(currentDate, 1) : addWeeks(currentDate, 1))}><ChevronRight className="w-4 h-4" /></Button>
+
+              </div>
+
+            </div>
+
+            <Card className="border-none shadow-soft bg-white rounded-[2.5rem] overflow-hidden ring-1 ring-slate-100"><CardContent className="p-6"><div className="grid grid-cols-7 gap-3">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="text-center text-sm font-black text-black uppercase tracking-widest pb-4">{day}</div>)}{calendarDays.map((day) => <CalendarDay key={day.toISOString()} day={day} activities={getActivitiesForDate(day)} onClick={() => { setSelectedDay(selectedDay && isSameDay(day, selectedDay) ? null : day); }} isCurrentMonth={isSameMonth(day, currentDate)} viewMode={viewMode} selectedDay={selectedDay} maskName={maskName} isActivityDone={isActivityDone} />)}</div></CardContent></Card>
+
+          </div>
+
+          <div className="lg:col-span-5 space-y-5">
+
+            <div className="flex items-center justify-between px-1"><h2 className="text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Clock className="w-5 h-5" /></div>Aktivitas</h2><Badge variant="secondary" className="font-semibold text-label uppercase tracking-wider rounded-xl bg-blue-50 text-blue-600 px-4 py-2">{currentActivities.length} Misi</Badge></div>
+
+            <div className="bg-slate-50 px-4 py-2 rounded-xl border border-slate-100"><span className="text-sm font-black uppercase tracking-wider text-slate-800">{getDateRangeLabel()}</span></div>
+
+            <div className="space-y-3 max-h-[500px] overflow-y-auto custom-scrollbar">{currentActivities.length > 0 ? currentActivities.map((activity, i) => <ActivityItem key={i} activity={activity} onToggleDone={handleToggleDone} maskName={maskName} />) : <div className="py-20 text-center border-2 border-dashed rounded-[3rem] border-slate-200 bg-slate-50"><AlertCircle className="w-12 h-12 text-slate-300 mx-auto mb-4" /><p className="font-black text-slate-500 uppercase tracking-widest text-sm px-10">Tidak ada misi</p></div>}</div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+
+
+      <div className="space-y-4 pt-10 border-t-2 border-dashed border-slate-200">
+
+        <div className="flex items-center justify-between">
+
+          <h2 className="text-subtitle font-semibold text-ink px-1 flex items-center gap-2"><Users className="w-5 h-5" /> {showCompleted === "all" ? "Monitoring Semua Batch" : showCompleted === "completed" ? "History Batch Selesai" : "Monitoring Jastiper Aktif"}</h2>
+
+          <div className="flex items-center gap-4">
+
+            <button onClick={handleShowCompletedClick} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", showCompleted === "completed" && "bg-emerald-600 text-white border-emerald-500 shadow-emerald-200", showCompleted === "all" && "bg-violet-600 text-white border-violet-500 shadow-violet-200")}>{showCompleted === "ongoing" ? "Tampil: AKTIF" : showCompleted === "completed" ? "Tampil: SELESAI" : "Tampil: SEMUA"}</button>
+            <button onClick={() => setIsSensorMode(!isSensorMode)} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", isSensorMode && "bg-red-600 text-white border-red-500 shadow-red-200")}>{isSensorMode ? "Sensor: AKTIF" : "Sensor: NON-AKTIF"}</button>
+
+            <div className="flex items-center gap-2 relative z-10">
+
+              <span className="text-xs font-black uppercase text-slate-800">Filter:</span>
+
+              <Select value={countryFilter} onValueChange={setCountryFilter}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-2 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[140px] h-10 rounded-xl bg-white border-slate-200 font-bold text-sm uppercase text-slate-900"><SelectValue placeholder="Semua Negara" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="all" className="font-bold text-[10px] uppercase">Semua Negara</SelectItem><SelectItem value="China" className="font-bold text-[10px] uppercase">China</SelectItem><SelectItem value="Jepang" className="font-bold text-[10px] uppercase">Jepang</SelectItem><SelectItem value="Malaysia" className="font-bold text-[10px] uppercase">Malaysia</SelectItem></SelectContent></Select>
+
+            </div>
+
+            <div className="flex items-center gap-2 relative z-10">
+
+              <span className="text-xs font-black uppercase text-slate-800">Tampil:</span>
+
+              <Select value={String(itemsPerPage)} onValueChange={(val) => { setItemsPerPage(Number(val)); setCurrentPage(1); }}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-2 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[80px] h-10 rounded-xl bg-white border-slate-200 font-bold text-sm uppercase text-slate-900"><SelectValue placeholder="10" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="5" className="font-bold text-[10px] uppercase">5</SelectItem><SelectItem value="10" className="font-bold text-[10px] uppercase">10</SelectItem><SelectItem value="25" className="font-bold text-[10px] uppercase">25</SelectItem><SelectItem value="50" className="font-bold text-[10px] uppercase">50</SelectItem><SelectItem value="100" className="font-bold text-[10px] uppercase">100</SelectItem></SelectContent></Select>
+
+            </div>
+
+          </div>
+
+        </div>
+
+        <div className="border text-card-foreground shadow border-none shadow-soft bg-white rounded-2xl overflow-hidden ring-1 ring-slate-100">
+          <div className="p-0">
+             <div className="overflow-x-auto">
+                <table className="w-full text-left border-separate border-spacing-0">
+                   <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200">
+                         <th className="px-8 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Jastiper</th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Batch / Trip</th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Negara & Kota</th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200 cursor-pointer hover:text-blue-600 transition-colors" onClick={() => toggleSort("optionalEvents")}><div className="flex items-center justify-center gap-2">Tgl Pulang <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200">Unit</th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-right cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("daysUntilIndo")}><div className="flex items-center justify-end gap-2">Sampai Indo <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("status")}><div className="flex items-center justify-center gap-2">Status Unit <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-8 py-6 text-base font-black text-black uppercase tracking-wider text-right border-b border-slate-200">Aksi</th>
+                      </tr>
+                   </thead>
+                   <tbody className="divide-y divide-slate-100">
+                      {paginatedJastipers.map((item: any, i) => {
+                        const sendHPEvent = (item.batch.optionalEvents || []).find((e: any) => e.type === "kirim_hp" || e.type === "pengiriman");
+                        const sendHPDate = sendHPEvent ? new Date(sendHPEvent.date) : null;
+                        const isSendHPPassed = sendHPDate && isBefore(sendHPDate, startOfDay(new Date()));
+                        const daysToHP = sendHPDate ? Math.ceil((sendHPDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)) : null;
+                        const itemDisplayLocation = item.city && item.country ? `${item.city}, ${item.country}` : item.country || "—";
+                        const itemStoreName = (item.batch as any).storeName ? ` @ ${(item.batch as any).storeName}` : "";
+
+                        return (
+                          <tr key={i} className="hover:bg-blue-50 transition-colors cursor-pointer group" onClick={() => window.location.href = `/batch/${batchSeq(item.batch.batchCode)}`}>
+                             <td className="px-8 py-6 border-b border-r border-slate-100"><div className="flex items-center gap-4"><div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-black font-black text-base">{item.profile.name.substring(0,2).toUpperCase()}</div><div><span className="font-bold text-lg text-black">{maskName(item.profile.name)}</span></div></div></td>
+                             <td className="px-6 py-6 border-b border-r border-slate-100"><span className="rounded-full px-5 py-2 text-base font-bold uppercase tracking-wider bg-muted text-muted-foreground">{item.batch.batchCode}</span></td>
+                             <td className="px-6 py-6 border-b border-r border-slate-100"><div className="flex items-center gap-3"><CountryFlag country={item.country} className="w-8 h-5" /><span className="text-base font-semibold text-black uppercase tracking-tight">{itemDisplayLocation}</span></div></td>
+                             <td className="px-6 py-6 text-center border-b border-r border-slate-100">
+                                <div className="flex flex-col items-center gap-0.5">
+                                  <span className="font-bold text-lg text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span>
+                                  <span className="text-[10px] font-semibold uppercase text-slate-500">Tgl Pulang</span>
+                                </div>
+                             </td>
+                             <td className="px-6 py-6 text-center border-b border-r border-slate-100"><Badge className="bg-slate-100 text-black border-none font-semibold text-sm px-3 py-1">{item.totalUnits} / {(item.batch as any).totalUnit || 0} UNIT</Badge></td>
+                             <td className="px-6 py-6 text-right border-b border-r border-slate-100"><div className="flex flex-col items-end gap-1"><span className="font-black text-lg text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span><Badge className={cn("font-semibold text-[11px] uppercase border-none px-3 py-1", item.daysUntilIndo <= 2 ? "bg-orange-500 text-white shadow-sm" : "bg-slate-100 text-slate-600 border border-slate-200")}>{item.daysUntilIndo} HARI LAGI</Badge></div></td>
+                             <td className="px-6 py-6 text-center border-b border-r border-slate-100">{item.totalUnits >= ((item.batch as any).totalUnit || 0) ? (<Badge className="bg-emerald-100 text-emerald-700 border-none font-semibold text-sm px-3 py-1 uppercase tracking-tight">LENGKAP</Badge>) : (<Badge className="bg-red-50 text-red-600 border border-red-100 font-semibold text-sm px-3 py-1 uppercase tracking-tight">BELUM LENGKAP</Badge>)}</td>
+                             <td className="px-8 py-6 text-right border-b border-slate-100" onClick={(e) => e.stopPropagation()}><Link href={`/batch/${batchSeq(item.batch.batchCode)}`}><Button variant="ghost" size="icon" className="rounded-xl h-10 w-10 text-slate-300 hover:text-blue-500 transition-all"><ExternalLink className="w-5 h-5" /></Button></Link></td>
+                          </tr>
+                        );
+                      })}
+                   </tbody>
+                </table>
+             </div>
+             <div className="bg-slate-50/50 px-8 py-6 border-t border-slate-100 flex items-center justify-between">
+                <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Halaman {currentPage} dari {totalPages || 1}</p>
+                <div className="flex items-center gap-2 relative z-10">
+                  <button className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] shadow-xs active:shadow-none min-h-8 px-3 h-10 rounded-xl font-black text-[10px] uppercase tracking-wider border-slate-200" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}>Sebelumnya</button>
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: totalPages || 1 }, (_, i) => i + 1).map(page => (
+                      <button key={page} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 min-h-8 px-3 h-10 w-10 rounded-xl font-black text-xs", currentPage === page ? "bg-primary text-primary-foreground border border-primary-border shadow-lg" : "border [border-color:var(--button-outline)] shadow-xs active:shadow-none border-slate-200 text-slate-500")} onClick={() => setCurrentPage(page)}>{page}</button>
+                    ))}
+                  </div>
+                  <button className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] shadow-xs active:shadow-none min-h-8 px-3 h-10 rounded-xl font-black text-[10px] uppercase tracking-wider border-slate-200" onClick={() => setCurrentPage(p => Math.min(totalPages || 1, p + 1))} disabled={currentPage === totalPages || totalPages === 0}>Selanjutnya</button>
+                </div>
+             </div>
+          </div>
+        </div>
+
+      </div>
+
+
+
+      <Dialog open={isSummaryOpen} onOpenChange={setIsSummaryOpen}>
+
+        <DialogContent className="rounded-[2rem] p-0 max-w-2xl bg-white border-none shadow-2xl overflow-hidden">
+
+          <div className="bg-slate-900 px-8 py-8 text-white">
+
+            <div className="flex items-center justify-between mb-2">
+
+              <div className="flex items-center gap-3">
+
+                <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center"><Package className="w-5 h-5 text-white" /></div>
+
+                <h2 className="text-title text-ink">Rekap Unit Jastiper</h2>
+
+              </div>
+
+              <Button variant="ghost" size="icon" className="text-white/40 hover:text-white hover:bg-white/10 rounded-full" onClick={() => setIsSummaryOpen(false)}><X className="w-5 h-5" /></Button>
+
+            </div>
+
+            <p className="text-xs font-bold text-white/50 uppercase tracking-widest">{getDateRangeLabel()}</p>
+
+          </div>
+
+          <div className="p-8 space-y-6">
+
+            <div className="flex items-center justify-between">
+
+               <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border w-fit">
+
+                  {["monthly", "weekly"].map((v) => (<button key={v} onClick={() => { setViewMode(v as any); fetchWeeklySummary(v as any); }} className={cn("px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all", viewMode === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-800")}>{v === "monthly" ? "Bulanan" : "Mingguan"}</button>))}
+
+               </div>
+
+               <div className="flex items-center gap-2 relative z-10">
+
+                  <span className="text-[10px] font-black text-slate-500 uppercase">Urut:</span>
+
+                  <Button variant="outline" size="sm" className="h-8 rounded-lg text-[10px] font-black uppercase border-slate-200" onClick={() => setSummarySort(s => s === "qty-desc" ? "qty-asc" : "qty-desc")}>Jumlah {summarySort === "qty-desc" ? "↓" : "↑"}</Button>
+
+               </div>
+
+            </div>
+
+            <div className="border rounded-2xl overflow-hidden border-slate-100 bg-slate-50/30">
+
+              <table className="w-full text-left border-collapse">
+
+                <thead><tr className="bg-slate-50/80 border-b border-slate-100"><th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-wider">No</th><th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-wider">Model iPhone</th><th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-wider">Sumber</th><th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-wider text-right">Total</th></tr></thead>
+
+                <tbody className="divide-y divide-slate-100 bg-white">
+
+                  {weeklyUnits.length > 0 ? ([...weeklyUnits].sort((a,b) => summarySort === "qty-desc" ? b.qty - a.qty : a.qty - b.qty).map((u, i) => {
+
+                    const isExpanded = expandedRow === u.name;
+
+                    return (
+
+                      <React.Fragment key={i}>
+
+                        <tr className={cn("hover:bg-slate-50/50 transition-all cursor-pointer group", isExpanded && "bg-slate-50/80")} onClick={() => setExpandedRow(isExpanded ? null : u.name)}>
+
+                          <td className="px-6 py-5 text-xs font-bold text-slate-500 w-12">{i + 1}</td>
+
+                          <td className="px-6 py-5"><div className="flex items-center gap-3"><ChevronDown className={cn("w-4 h-4 text-slate-300 transition-transform duration-300", isExpanded && "rotate-180 text-blue-600")} /><div><p className="text-sm font-black text-slate-900 group-hover:text-indigo-600 transition-colors uppercase tracking-tight">{u.name}</p>{u.name.length < 10 && <Badge variant="outline" className="mt-1 text-[8px] border-orange-200 text-orange-600 font-bold bg-orange-50/50 uppercase">Data Kurang Lengkap</Badge>}</div></div></td>
+
+                          <td className="px-6 py-5"><div className="flex flex-wrap gap-1">{Array.from(new Set(u.details.map(d => d.jastiper))).map((s, idx) => (<Badge key={idx} variant="secondary" className="bg-blue-50 text-blue-700 border-none text-[9px] font-black px-2 py-0.5">{s}</Badge>))}</div></td>
+
+                          <td className="px-6 py-5 text-right"><span className={cn("inline-flex items-center px-4 py-2 rounded-xl text-xs font-black transition-all shadow-sm", isExpanded ? "bg-blue-600 text-white shadow-blue-100" : "bg-slate-100 text-slate-900")}>{u.qty}</span></td>
+
+                        </tr>
+
+                        {isExpanded && (<tr className="bg-slate-50/30"><td colSpan={4} className="p-0"><div className="px-12 py-6 space-y-4 animate-in slide-in-from-top-2 duration-300"><p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-2">Rincian Per Batch</p><div className="grid grid-cols-1 gap-2">{u.details.map((d, idx) => (<div key={idx} className="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-100 shadow-sm"><div className="flex flex-col"><span className="text-xs font-black text-slate-900 uppercase tracking-tight">{d.batch}</span><span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{d.jastiper}</span></div><Badge className="bg-indigo-50 text-indigo-700 border-none font-black px-4 py-1.5 rounded-lg text-xs">{d.qty} UNIT</Badge></div>))}</div></div></td></tr>)}
+
+                      </React.Fragment>
+
+                    );
+
+                  })) : (<tr><td colSpan={4} className="px-6 py-12 text-center"><AlertCircle className="w-8 h-8 text-slate-200 mx-auto mb-3" /><p className="text-xs font-bold text-slate-500 uppercase tracking-widest">Tidak ada data unit</p></td></tr>)}
+
+                </tbody>
+
+                {weeklyUnits.length > 0 && (<tfoot><tr className="bg-slate-50/80"><td colSpan={3} className="px-6 py-5 text-xs font-black text-slate-900 uppercase">Total Keseluruhan</td><td className="px-6 py-5 text-right"><span className="text-xl font-black text-indigo-600">{weeklyUnits.reduce((a, b) => a + b.qty, 0)} UNIT</span></td></tr></tfoot>)}
+
+              </table>
+
+            </div>
+
+            <Button className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-[0.2em] shadow-lg shadow-slate-200" onClick={() => setIsSummaryOpen(false)}>Selesai Review</Button>
+
+          </div>
+
+        </DialogContent>
+
+      </Dialog>
+
+      <ChatRoom />
+
+      <BatchFormDialog open={isBatchFormOpen} onOpenChange={setIsBatchFormOpen} />
+
+    </div>
+
+  );
+
+}
+
+
+
+function ExternalLink(props: any) {
+
+  return (
+
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+
+      <polyline points="15 3 21 3 21 9" /><line x1="10" x2="21" y1="14" y2="3" />
+
+    </svg>
+
+  );
+
+}
+

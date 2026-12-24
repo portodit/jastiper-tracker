@@ -1,0 +1,50 @@
+import { Router, type IRouter } from "express";
+import healthRouter from "./health";
+import jastipersRouter from "./jastipers";
+import aiRouter from "./ai";
+import authRouter from "./auth";
+import targetsRouter from "./targets";
+import jastiperProfilesRouter from "./jastiper-profiles";
+import unitsRouter from "./units";
+import costsRouter from "./costs";
+import individusRouter from "./individus";
+import sellersRouter from "./sellers";
+import salesRouter from "./sales";
+import masterDataRouter from "./master-data";
+import masterDataServicesRouter from "./master-data-services";
+import masterDataCitiesRouter from "./master-data-cities";
+import masterDataStoresRouter from "./master-data-stores";
+import batchDocumentsRouter from "./batch-documents";
+import batchesRouter from "./batches";
+import companionsRouter from "./companions";
+import invoicesRouter from "./invoices";
+import salesActivityRouter from "./sales-activity";
+import searchJastiperRouter from "./search-jastiper";
+import dailyTaskRouter from "./daily-task";
+
+const router: IRouter = Router();
+
+router.use(healthRouter);
+router.use(authRouter);
+router.use(targetsRouter);
+router.use(jastipersRouter);
+router.use(aiRouter);
+router.use("/jastiper-profiles", jastiperProfilesRouter);
+router.use(batchDocumentsRouter); // mounted before batches so /batches/:id/documents matches first
+router.use("/batches", batchesRouter);
+router.use("/companions", companionsRouter);
+router.use("/units", unitsRouter);
+router.use("/costs", costsRouter);
+router.use("/individus", individusRouter);
+router.use("/sellers", sellersRouter);
+router.use("/sales", salesRouter);
+router.use("/sales-activity", salesActivityRouter);
+router.use(searchJastiperRouter);
+router.use(dailyTaskRouter);
+router.use("/invoices", invoicesRouter);
+router.use("/master-data", masterDataRouter);
+router.use("/master-data", masterDataServicesRouter);
+router.use("/master-data", masterDataCitiesRouter);
+router.use("/master-data", masterDataStoresRouter);
+
+export default router;

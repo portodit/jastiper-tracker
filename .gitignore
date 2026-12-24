@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output (source ada di src/ dan build ulang dengan pnpm run build)
+dist/
+*.tsbuildinfo
+artifacts/api-server/index.mjs
+artifacts/api-server/index.mjs.map
+
+# Rahasia & konfigurasi lokal
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+cookies.txt
+pw_hash.txt
+login.json
+.vps-credentials.py
+update_user.sql
+
+# Log & runtime
+*.log
+logs/
+*.pid
+.bot.pid
+
+# Data unggahan pengguna
+uploads/
+
+# Sisa pekerjaan lokal
+*.bak
+*.bak2
+*.bak_*
+tmp_probe/
+tmp_probe2.mjs
+tmp_*.mjs
+tmp_*.mts
+temp_*
+*.tar.gz
+artifacts/api-server/_nul
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,237 @@
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect } from "react";
+import { format } from "date-fns";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  JastiperInput, JastiperInputStatus,
+  useCreateJastiper, getGetMonthlyStatsQueryKey, getGetWeeklyBreakdownQueryKey, getListJastipersQueryKey,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
+import { Loader2 } from "lucide-react";
+import { useLocation } from "wouter";
+
+const formSchema = z.object({
+  name: z.string().min(1, "Nama wajib diisi"),
+  destination: z.string().min(1, "Destinasi wajib diisi"),
+  departureDate: z.string().min(1, "Tanggal berangkat wajib diisi"),
+  purchaseDate: z.string().optional().nullable(),
+  shippingDate: z.string().optional().nullable(),
+  returnDate: z.string().optional().nullable(),
+  trackingNumber: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  status: z.nativeEnum(JastiperInputStatus).optional(),
+  iPhoneModel: z.string().optional().nullable(),
+  iPhoneQuantity: z.coerce.number().int().min(1).max(99).optional().nullable(),
+});
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultValues: Partial<JastiperInput> | null;
+}
+
+export function JastiperFormDialog({ open, onOpenChange, defaultValues }: Props) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+
+  const form = useForm<z.infer<typeof formSchema>>({
+    resolver: zodResolver(formSchema),
+    defaultValues: {
+      name: "", destination: "", departureDate: format(new Date(), "yyyy-MM-dd"),
+      purchaseDate: null, shippingDate: null, returnDate: null,
+      trackingNumber: null, notes: null, status: "deal", iPhoneModel: null, iPhoneQuantity: 1,
+    },
+  });
+
+  useEffect(() => {
+    if (open) {
+      form.reset({
+        name: defaultValues?.name || "",
+        destination: defaultValues?.destination || "",
+        departureDate: defaultValues?.departureDate || format(new Date(), "yyyy-MM-dd"),
+        purchaseDate: defaultValues?.purchaseDate || null,
+        shippingDate: defaultValues?.shippingDate || null,
+        returnDate: defaultValues?.returnDate || null,
+        trackingNumber: defaultValues?.trackingNumber || null,
+        notes: defaultValues?.notes || null,
+        status: defaultValues?.status || "deal",
+        iPhoneModel: defaultValues?.iPhoneModel || null,
+        iPhoneQuantity: defaultValues?.iPhoneQuantity ?? 1,
+      });
+    }
+  }, [open, defaultValues, form]);
+
+  const createMutation = useCreateJastiper();
+
+  const onSubmit = (values: z.infer<typeof formSchema>) => {
+    createMutation.mutate({ data: { ...values, iPhoneQuantity: values.iPhoneQuantity ?? 1 } }, {
+      onSuccess: (data) => {
+        toast({ title: "Jastiper berhasil ditambahkan" });
+        queryClient.invalidateQueries({ queryKey: getGetMonthlyStatsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetWeeklyBreakdownQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getListJastipersQueryKey() });
+        onOpenChange(false);
+        if (data?.id) {
+          setLocation(`/jastiper/${data.id}`);
+        }
+      },
+      onError: () => toast({ title: "Gagal menyimpan", variant: "destructive" }),
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[520px] gap-0 p-0 overflow-hidden">
+        <DialogHeader className="px-6 pt-6 pb-4 border-b bg-muted/30">
+          <DialogTitle className="text-base font-semibold">
+            {defaultValues ? "Konfirmasi Data dari AI" : "Tambah Jastiper"}
+          </DialogTitle>
+          <DialogDescription className="text-xs mt-0.5">
+            {defaultValues
+              ? "Periksa dan sesuaikan data yang sudah di-parse AI sebelum disimpan."
+              : "Isi data jastiper secara manual."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onSubmit)}>
+            <div className="px-6 py-5 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <FormField control={form.control} name="name" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Nama</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Budi" className="h-9 text-sm" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="destination" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Destinasi</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Singapura" className="h-9 text-sm" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <FormField control={form.control} name="departureDate" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Tgl Berangkat</FormLabel>
+                    <FormControl>
+                      <Input type="date" className="h-9 text-sm" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="returnDate" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Tgl Pulang</FormLabel>
+                    <FormControl>
+                      <Input type="date" className="h-9 text-sm" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <FormField control={form.control} name="iPhoneModel" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Model iPhone</FormLabel>
+                    <FormControl>
+                      <Input placeholder="iPhone 15 Pro" className="h-9 text-sm" {...field} value={field.value || ""} />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="iPhoneQuantity" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-xs font-semibold">Jumlah iPhone</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number" min={1} max={99} className="h-9 text-sm"
+                        {...field} value={field.value ?? 1}
+                        onChange={e => field.onChange(parseInt(e.target.value, 10) || 1)}
+                      />
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )} />
+              </div>
+
+              <FormField control={form.control} name="status" render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">Status</FormLabel>
+                  <Select onValueChange={field.onChange} value={field.value || "deal"}>
+                    <FormControl>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue placeholder="Status" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="deal">Deal</SelectItem>
+                      <SelectItem value="berangkat">Berangkat</SelectItem>
+                      <SelectItem value="beli">Beli HP</SelectItem>
+                      <SelectItem value="kirim">Kirim</SelectItem>
+                      <SelectItem value="selesai">Selesai</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage className="text-xs" />
+                </FormItem>
+              )} />
+
+              <FormField control={form.control} name="trackingNumber" render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">Nomor Resi (opsional)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="SG123456789ID" className="h-9 text-sm font-mono" {...field} value={field.value || ""} />
+                  </FormControl>
+                  <FormMessage className="text-xs" />
+                </FormItem>
+              )} />
+
+              <FormField control={form.control} name="notes" render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">Catatan (opsional)</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      placeholder="Catatan tambahan..."
+                      className="resize-none text-sm min-h-[72px]"
+                      {...field} value={field.value || ""}
+                    />
+                  </FormControl>
+                  <FormMessage className="text-xs" />
+                </FormItem>
+              )} />
+            </div>
+
+            <DialogFooter className="px-6 py-4 border-t bg-muted/20 gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                Batal
+              </Button>
+              <Button type="submit" size="sm" disabled={createMutation.isPending}>
+                {createMutation.isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                Simpan
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
