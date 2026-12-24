@@ -19,7 +19,6 @@ cookies.txt
 pw_hash.txt
 login.json
 .vps-credentials.py
-update_user.sql
 
 # Log & runtime
 *.log
@@ -35,7 +34,6 @@ uploads/
 *.bak2
 *.bak_*
 tmp_probe/
-tmp_probe2.mjs
 tmp_*.mjs
 tmp_*.mts
 temp_*
