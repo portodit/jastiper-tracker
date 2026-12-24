@@ -25,6 +25,7 @@ import {
   Wallet,
   TrendingUp,
   CalendarDays,
+  CircleDollarSign,
 } from "lucide-react";
 
 import {
@@ -500,6 +501,13 @@ export default function JastipersList() {
   const profitPerPaxOngoing =
     profitSplit.paxOngoing > 0 ? profitSplit.profitOngoing / profitSplit.paxOngoing : null;
 
+  // Profit keseluruhan = selesai + ongoing, dipakai kartu ringkasan total.
+  const profitTotal = profitSplit.profitSelesai + profitSplit.profitOngoing;
+  const modalTotal = profitSplit.modalSelesai + profitSplit.modalOngoing;
+  const paxTotal = profitSplit.paxSelesai + profitSplit.paxOngoing;
+  const totalMargin = modalTotal > 0 ? (profitTotal / modalTotal) * 100 : null;
+  const profitPerPaxTotal = paxTotal > 0 ? profitTotal / paxTotal : null;
+
   const statCards: {
     label: string;
     value: string;
@@ -570,6 +578,24 @@ export default function JastipersList() {
       icon: TrendingUp,
       color: profitSplit.profitOngoing > 0 ? "text-amber-600" : "text-red-600",
       bg: "bg-amber-50",
+    },
+    {
+      label: "Total Profit Keseluruhan",
+      value: formatCompactCurrency(profitTotal),
+      full:
+        totalMargin != null
+          ? `${formatCurrency(profitTotal)} (${formatPercent(totalMargin)} dari modal · selesai + ongoing)`
+          : `${formatCurrency(profitTotal)} (selesai + ongoing)`,
+      note:
+        totalMargin != null
+          ? `${formatPercent(totalMargin)} modal${
+              profitPerPaxTotal != null ? ` · ${formatCompactCurrency(profitPerPaxTotal)}/pax` : ""
+            }`
+          : undefined,
+      money: true,
+      icon: CircleDollarSign,
+      color: profitTotal > 0 ? "text-indigo-600" : "text-red-600",
+      bg: "bg-indigo-50",
     },
   ];
 
