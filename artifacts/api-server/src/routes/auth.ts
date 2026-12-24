@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { signToken, requireAuth } from "../middleware/auth";
+import { signToken, requireAuth, requireAdmin } from "../middleware/auth";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -41,7 +41,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     return;
   }
 
-  const token = signToken({ userId: user.id, email: user.email });
+  const token = signToken({ userId: user.id, email: user.email, role: user.role });
   res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
 });
 
@@ -65,7 +65,7 @@ const CreateUserBody = z.object({
   role: z.enum(["admin", "officer"]).default("officer"),
 });
 
-router.post("/auth/users", requireAuth, async (req, res): Promise<void> => {
+router.post("/auth/users", requireAuth, requireAdmin, async (req, res): Promise<void> => {
   const parsed = CreateUserBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Email valid dan password minimal 6 karakter" });
@@ -86,7 +86,7 @@ router.post("/auth/users", requireAuth, async (req, res): Promise<void> => {
 });
 
 // GET /auth/users — daftar user (role sebagai label, bukan pembatas akses)
-router.get("/auth/users", requireAuth, async (_req, res): Promise<void> => {
+router.get("/auth/users", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
   const rows = await db
     .select({ id: usersTable.id, email: usersTable.email, role: usersTable.role, createdAt: usersTable.createdAt })
     .from(usersTable)
@@ -99,7 +99,7 @@ const UpdateRoleBody = z.object({
   role: z.enum(["admin", "officer"]),
 });
 
-router.patch("/auth/users/:id/role", requireAuth, async (req, res): Promise<void> => {
+router.patch("/auth/users/:id/role", requireAuth, requireAdmin, async (req, res): Promise<void> => {
   const parsed = UpdateRoleBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Role harus 'admin' atau 'officer'" });

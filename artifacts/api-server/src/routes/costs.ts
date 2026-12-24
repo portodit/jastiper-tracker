@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, costItemsTable, unitsTable, jastiperBatchesTable, jastiperCompanionsTable } from "@workspace/db";
 import { eq, and, ne } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
+import { isOfficer } from "../middleware/officer-scope";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -82,7 +83,8 @@ router.get("/", async (req, res): Promise<void> => {
       .from(costItemsTable)
       .where(eq(costItemsTable.batchId, parseInt(batchId as string)));
 
-    res.json({ costs });
+    // Officer hanya boleh melihat item biaya unit, bukan "biaya lainnya".
+    res.json({ costs: isOfficer(res) ? costs.filter((c) => c.category === "unit") : costs });
   } catch (err) {
     req.log.error({ err }, "Failed to list costs");
     res.status(500).json({ error: "Failed to list costs" });
@@ -99,6 +101,12 @@ router.post("/", async (req, res): Promise<void> => {
     }
 
     const data = roundMoney(parsed.data);
+
+    // Officer hanya boleh menambah item biaya unit ("pendataan unit").
+    if (isOfficer(res) && data.category !== "unit") {
+      res.status(403).json({ error: "Officer hanya dapat menambah biaya unit" });
+      return;
+    }
 
     const companionError = await validateCompanion(data.batchId, data.companionId);
     if (companionError) { res.status(400).json({ error: companionError }); return; }
@@ -167,6 +175,13 @@ router.patch("/:id", async (req, res): Promise<void> => {
       return;
     }
 
+    // Officer hanya boleh mengubah item biaya unit.
+    const nextCategory = parsed.data.category ?? existing.category;
+    if (isOfficer(res) && (existing.category !== "unit" || nextCategory !== "unit")) {
+      res.status(403).json({ error: "Officer hanya dapat mengubah biaya unit" });
+      return;
+    }
+
     // Validate pajak unitIds overlap (exclude self)
     if (parsed.data.category === "pajak" && parsed.data.unitIds && parsed.data.unitIds.length > 0) {
       const otherPajak = await db
@@ -231,6 +246,12 @@ router.delete("/:id", async (req, res): Promise<void> => {
 
     if (!cost) {
       res.status(404).json({ error: "Cost not found" });
+      return;
+    }
+
+    // Officer hanya boleh menghapus item biaya unit.
+    if (isOfficer(res) && cost.category !== "unit") {
+      res.status(403).json({ error: "Officer hanya dapat menghapus biaya unit" });
       return;
     }
 

@@ -6,13 +6,13 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/", label: "Beranda", icon: LayoutGrid },
-  { href: "/jastipers", label: "Daftar Jastiper", icon: Users },
-  { href: "/rekap", label: "Rekap Produk", icon: ShoppingBag },
-  { href: "/penjualan", label: "Penjualan", icon: TrendingUp },
-  { href: "/sales-activity", label: "Sales Activity", icon: Trophy },
-  { href: "/daily-task", label: "Daily Task", icon: CalendarCheck },
-  { href: "/pengguna", label: "Pengguna", icon: UserCog },
+  { href: "/", label: "Beranda", icon: LayoutGrid, adminOnly: true },
+  { href: "/jastipers", label: "Daftar Jastiper", icon: Users, adminOnly: false },
+  { href: "/rekap", label: "Rekap Produk", icon: ShoppingBag, adminOnly: true },
+  { href: "/penjualan", label: "Penjualan", icon: TrendingUp, adminOnly: false },
+  { href: "/sales-activity", label: "Sales Activity", icon: Trophy, adminOnly: true },
+  { href: "/daily-task", label: "Daily Task", icon: CalendarCheck, adminOnly: true },
+  { href: "/pengguna", label: "Pengguna", icon: UserCog, adminOnly: true },
 ];
 
 const APP_NAME = "TRACKER JASTIPER";
@@ -61,7 +61,7 @@ function SidebarContent({ onNav, expanded = true, user, onLogout }: { onNav?: ()
 
       {/* Nav items */}
       <nav className={cn("flex flex-col gap-0.5 transition-all duration-300", expanded ? "px-3" : "px-2")}>
-        {navItems.map((item) => {
+        {navItems.filter((item) => !item.adminOnly || user?.role === "admin").map((item) => {
           const active = location === item.href || (item.href !== "/" && location.startsWith(item.href));
           return (
             <Link key={item.href} href={item.href} onClick={onNav}>

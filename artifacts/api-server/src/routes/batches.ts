@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, jastiperBatchesTable, unitsTable, costItemsTable, servisTable, salesTable, sellersTable, jastiperProfilesTable, individuesTable, jastiperCompanionsTable, batchCompanionsTable } from "@workspace/db";
 import { eq, and, gte, lte, desc, sql, inArray } from "drizzle-orm";
 import { requireAuth, type AuthPayload } from "../middleware/auth";
+import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { ensureStore, type StoreType } from "../lib/master-stores";
 import { renumberBatchCodes } from "../lib/batch-codes";
 import { buildProjectedPriceResolver } from "../lib/projected-price";
@@ -369,9 +370,11 @@ router.get("/:id", async (req, res): Promise<void> => {
       batch,
       profile,
       units: unitsWithServis,
-      costs,
-      sales: salesWithSeller,
-      summary,
+      // Officer hanya boleh melihat item biaya kategori "unit" (pendataan unit);
+      // "biaya lainnya" disembunyikan supaya total modal tidak bisa disusun ulang.
+      costs: isOfficer(res) ? costs.filter((c) => c.category === "unit") : costs,
+      sales: isOfficer(res) ? salesWithSeller.map((s) => stripMoney(s)) : salesWithSeller,
+      summary: isOfficer(res) ? stripMoney(summary) : summary,
       individues,
       companions: [...companionRows, ...extraCompanions],
     });

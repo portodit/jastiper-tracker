@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { officerScope } from "./middleware/officer-scope";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..", "..", "..");
@@ -36,6 +37,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // API routes first — must not be intercepted by static middleware
+// officerScope harus lebih dulu: ia memfilter endpoint per role sebelum handler jalan
+app.use("/api", officerScope);
 app.use("/api", router);
 
 // Serve uploaded files

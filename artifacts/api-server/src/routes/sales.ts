@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, salesTable, unitsTable, servisTable, costItemsTable } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
+import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -43,10 +44,10 @@ router.get("/", async (req, res): Promise<void> => {
         .from(salesTable)
         .where(inArray(salesTable.unitId, unitIds));
 
-      res.json({ sales });
+      res.json({ sales: isOfficer(res) ? sales.map((s) => stripMoney(s)) : sales });
     } else {
       const sales = await db.select().from(salesTable);
-      res.json({ sales });
+      res.json({ sales: isOfficer(res) ? sales.map((s) => stripMoney(s)) : sales });
     }
   } catch (err) {
     req.log.error({ err }, "Failed to list sales");
@@ -94,7 +95,11 @@ router.post("/", async (req, res): Promise<void> => {
       })
       .returning();
 
-    res.status(201).json({ sale, itemName: costItem.itemName, imei: costItem.imei });
+    res.status(201).json({
+      sale: isOfficer(res) ? stripMoney(sale) : sale,
+      itemName: costItem.itemName,
+      imei: costItem.imei,
+    });
   } catch (err) {
     req.log.error({ err }, "Failed to create sale");
     res.status(500).json({ error: "Failed to create sale" });
@@ -146,7 +151,7 @@ router.patch("/:id", async (req, res): Promise<void> => {
       .where(eq(salesTable.id, id))
       .returning();
 
-    res.json({ sale: updatedSale });
+    res.json({ sale: isOfficer(res) ? stripMoney(updatedSale) : updatedSale });
   } catch (err) {
     req.log.error({ err }, "Failed to update sale");
     res.status(500).json({ error: "Failed to update sale" });

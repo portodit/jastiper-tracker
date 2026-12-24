@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -32,24 +32,44 @@ const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Halaman yang boleh dibuka role officer: daftar jastiper (pendataan unit),
+ * detail batch, dan penjualan. Halaman lain dialihkan ke daftar jastiper.
+ */
+function OfficerHome() {
+  return <Redirect to="/jastipers" />;
+}
+
 function Router({ onLogout, user }: { onLogout: () => void; user?: { id: number; email: string; role: string } }) {
+  const isOfficer = user?.role === "officer";
+
   return (
     <Layout onLogout={onLogout} user={user}>
-      <Switch>
-        <Route path="/" component={Dashboard} />
-        <Route path="/batch/:id" component={BatchDetail} />
-        <Route path="/jastipers" component={JastipersList} />
-        <Route path="/jastiper/:id" component={JastiperDetail} />
-        <Route path="/rekap" component={RekapPage} />
-        <Route path="/penjualan" component={PenjualanPage} />
-        <Route path="/penjualan/create" component={PenjualanCreatePage} />
-        <Route path="/sales-activity" component={SalesActivityPage} />
-        <Route path="/pengguna" component={PenggunaPage} />
-        <Route path="/daily-task" component={DailyTaskPage} />
-        <Route path="/daily-task/:date/stage/:stage" component={DailyTaskStagePage} />
-        <Route path="/daily-task/:date" component={DailyTaskFlowPage} />
-        <Route component={NotFound} />
-      </Switch>
+      {isOfficer ? (
+        <Switch>
+          <Route path="/jastipers" component={JastipersList} />
+          <Route path="/batch/:id" component={BatchDetail} />
+          <Route path="/penjualan" component={PenjualanPage} />
+          <Route path="/penjualan/create" component={PenjualanCreatePage} />
+          <Route component={OfficerHome} />
+        </Switch>
+      ) : (
+        <Switch>
+          <Route path="/" component={Dashboard} />
+          <Route path="/batch/:id" component={BatchDetail} />
+          <Route path="/jastipers" component={JastipersList} />
+          <Route path="/jastiper/:id" component={JastiperDetail} />
+          <Route path="/rekap" component={RekapPage} />
+          <Route path="/penjualan" component={PenjualanPage} />
+          <Route path="/penjualan/create" component={PenjualanCreatePage} />
+          <Route path="/sales-activity" component={SalesActivityPage} />
+          <Route path="/pengguna" component={PenggunaPage} />
+          <Route path="/daily-task" component={DailyTaskPage} />
+          <Route path="/daily-task/:date/stage/:stage" component={DailyTaskStagePage} />
+          <Route path="/daily-task/:date" component={DailyTaskFlowPage} />
+          <Route component={NotFound} />
+        </Switch>
+      )}
     </Layout>
   );
 }

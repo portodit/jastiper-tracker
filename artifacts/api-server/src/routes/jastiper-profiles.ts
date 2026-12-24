@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, jastiperProfilesTable, jastiperBatchesTable, costItemsTable, salesTable } from "@workspace/db";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
+import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { buildProjectedPriceResolver } from "../lib/projected-price";
 import { z } from "zod";
 
@@ -217,6 +218,19 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
         }
       };
     });
+
+    if (isOfficer(res)) {
+      // Officer hanya butuh data unit: semua angka uang (modal, profit, kurang)
+      // dibuang dari response supaya tidak bisa dilihat lewat API.
+      res.json({
+        summaries: summaries.map((s) => ({
+          ...s,
+          batches: (s.batches || []).map((b) => ({ ...b, finance: stripMoney(b.finance) })),
+          stats: stripMoney(s.stats),
+        })),
+      });
+      return;
+    }
 
     res.json({ summaries });
   } catch (err) {

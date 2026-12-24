@@ -26,6 +26,7 @@ import {
   TrendingUp,
   CalendarDays,
   CircleDollarSign,
+  Globe,
 } from "lucide-react";
 
 import {
@@ -48,6 +49,8 @@ import {
 } from "@/components/ui/select";
 
 import { useToast } from "@/hooks/use-toast";
+import { useIsOfficer } from "@/hooks/use-auth";
+import { CountryFlag } from "@/components/country-flag";
 import { cn, batchSeq } from "@/lib/utils";
 import { JastiperProfileFormDialog } from "@/components/jastiper-profile-form-dialog";
 
@@ -111,6 +114,15 @@ const formatPercent = (value: number) =>
 
 const isDone = (b: { status?: string | null }) => b.status === "selesai" || b.status === "tutup";
 
+/** Negara yang dipakai batch-batch satu jastiper (urut, tanpa duplikat). */
+const countriesOf = (batches: SummaryBatch[]): string[] => {
+  const seen = new Set<string>();
+  for (const b of batches) {
+    if (b.country) seen.add(b.country);
+  }
+  return [...seen];
+};
+
 function FinanceTile({
   label,
   value,
@@ -140,7 +152,7 @@ function FinanceTile({
   );
 }
 
-function BatchCard({ batch, isSensorMode }: { batch: SummaryBatch; isSensorMode: boolean }) {
+function BatchCard({ batch, isSensorMode, isOfficer }: { batch: SummaryBatch; isSensorMode: boolean; isOfficer: boolean }) {
   const finance: BatchFinance = batch.finance;
   const completed = isDone(batch);
   const mask = (v: string) => (isSensorMode ? "Rp ***" : v);
@@ -152,6 +164,7 @@ function BatchCard({ batch, isSensorMode }: { batch: SummaryBatch; isSensorMode:
     : "";
   const subtitle = [
     code && name ? name : null,
+    batch.country,
     date,
     `${batch.pax || 1} pax`,
   ]
@@ -186,35 +199,42 @@ function BatchCard({ batch, isSensorMode }: { batch: SummaryBatch; isSensorMode:
               </p>
             )}
           </div>
-          <Badge
-            className={cn(
-              "border-none text-[10px] font-bold px-2.5 py-1 shrink-0 uppercase tracking-wide",
-              completed ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"
-            )}
-          >
-            {batch.status}
-          </Badge>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <CountryFlag country={batch.country} className="w-6 h-4" />
+            <Badge
+              className={cn(
+                "border-none text-[10px] font-bold px-2.5 py-1 shrink-0 uppercase tracking-wide",
+                completed ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"
+              )}
+            >
+              {batch.status}
+            </Badge>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 pt-3 border-t border-gray-100">
+        <div className={cn("grid gap-2 pt-3 border-t border-gray-100", isOfficer ? "grid-cols-1" : "grid-cols-2")}>
           <FinanceTile
             label="Unit"
             value={leftover > 0 ? `${filled}/${quota}` : `${filled}`}
             tone="primary"
             hint={leftover > 0 ? `Sisa ${leftover} belum dibeli` : undefined}
           />
-          <FinanceTile label="Modal" value={mask(formatCurrency(finance.totalModal))} />
-          <FinanceTile
-            label="Kurang"
-            value={mask(formatCurrency(finance.totalKekurangan))}
-            tone={finance.totalKekurangan > 0 ? "danger" : "neutral"}
-          />
-          <FinanceTile
-            label="Profit"
-            value={`${finance.profit > 0 ? "+" : ""}${mask(formatCurrency(finance.profit))}`}
-            tone={finance.profit > 0 ? "success" : "danger"}
-            hint={finance.profitIsProjected ? "Proyeksi" : "Real"}
-          />
+          {!isOfficer && (
+            <>
+              <FinanceTile label="Modal" value={mask(formatCurrency(finance.totalModal))} />
+              <FinanceTile
+                label="Kurang"
+                value={mask(formatCurrency(finance.totalKekurangan))}
+                tone={finance.totalKekurangan > 0 ? "danger" : "neutral"}
+              />
+              <FinanceTile
+                label="Profit"
+                value={`${finance.profit > 0 ? "+" : ""}${mask(formatCurrency(finance.profit))}`}
+                tone={finance.profit > 0 ? "success" : "danger"}
+                hint={finance.profitIsProjected ? "Proyeksi" : "Real"}
+              />
+            </>
+          )}
         </div>
 
         {/* Audit — akun yang membuat & terakhir mengubah batch */}
@@ -228,10 +248,11 @@ function BatchCard({ batch, isSensorMode }: { batch: SummaryBatch; isSensorMode:
   );
 }
 
-function JastiperRow({ summary, onDelete, isSensorMode }: {
+function JastiperRow({ summary, onDelete, isSensorMode, isOfficer }: {
   summary: ScopedSummary;
   onDelete: (id: number) => void;
   isSensorMode: boolean;
+  isOfficer: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const allBatches = summary.batches || [];
@@ -279,12 +300,15 @@ function JastiperRow({ summary, onDelete, isSensorMode }: {
               <Briefcase className="w-3.5 h-3.5" />
               {allBatches.length} Total Batch
             </span>
+            {countriesOf(allBatches).map((c) => (
+              <CountryFlag key={c} country={c} className="w-5 h-3.5" />
+            ))}
           </div>
         </div>
 
         {/* Stats - always visible, wraps on small screens */}
         <div className="order-3 lg:order-none w-full lg:w-auto shrink-0">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-px bg-gray-100 border border-gray-100 rounded-xl overflow-hidden">
+          <div className={cn("grid gap-px bg-gray-100 border border-gray-100 rounded-xl overflow-hidden", isOfficer ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-5")}>
             <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Unit</p>
               <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalUnits}</p>
@@ -293,34 +317,40 @@ function JastiperRow({ summary, onDelete, isSensorMode }: {
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Pax</p>
               <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalPax}</p>
             </div>
-            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Modal</p>
-              <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums leading-none mt-1.5 whitespace-nowrap">
-                {maskValue(formatCurrency(stats.totalModal))}
-              </p>
-            </div>
-            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Kurang</p>
-              <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalKekurangan > 0 ? "text-red-600" : "text-gray-500")}>
-                {maskValue(formatCurrency(stats.totalKekurangan))}
-              </p>
-            </div>
-            <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Profit</p>
-              <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalProfit > 0 ? "text-emerald-700" : "text-red-600")}>
-                {stats.totalProfit > 0 ? "+" : ""}{maskValue(formatCurrency(stats.totalProfit))}
-              </p>
-            </div>
+            {!isOfficer && (
+              <>
+                <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Modal</p>
+                  <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums leading-none mt-1.5 whitespace-nowrap">
+                    {maskValue(formatCurrency(stats.totalModal))}
+                  </p>
+                </div>
+                <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Kurang</p>
+                  <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalKekurangan > 0 ? "text-red-600" : "text-gray-500")}>
+                    {maskValue(formatCurrency(stats.totalKekurangan))}
+                  </p>
+                </div>
+                <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
+                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Profit</p>
+                  <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalProfit > 0 ? "text-emerald-700" : "text-red-600")}>
+                    {stats.totalProfit > 0 ? "+" : ""}{maskValue(formatCurrency(stats.totalProfit))}
+                  </p>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
         {/* Actions */}
         <div className="order-4 lg:order-none w-full lg:w-auto flex items-center justify-end gap-1 shrink-0 ml-auto">
-          <Link href={`/jastiper/${summary.profile.id}`} onClick={(e) => e.stopPropagation()}>
-            <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl text-gray-500 hover:text-blue-600 transition-colors">
-              <ExternalLink className="w-5 h-5" />
-            </Button>
-          </Link>
+          {!isOfficer && (
+            <Link href={`/jastiper/${summary.profile.id}`} onClick={(e) => e.stopPropagation()}>
+              <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl text-gray-500 hover:text-blue-600 transition-colors">
+                <ExternalLink className="w-5 h-5" />
+              </Button>
+            </Link>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -351,7 +381,7 @@ function JastiperRow({ summary, onDelete, isSensorMode }: {
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
                   {allBatches.map((batch) => (
-                    <BatchCard key={batch.id} batch={batch} isSensorMode={isSensorMode} />
+                    <BatchCard key={batch.id} batch={batch} isSensorMode={isSensorMode} isOfficer={isOfficer} />
                   ))}
                 </div>
               )}
@@ -367,12 +397,14 @@ export default function JastipersList() {
   const [search, setSearch] = useState("");
   const [batchStatus, setBatchStatus] = useState<BatchStatus>("all");
   const [period, setPeriod] = useState("all");
+  const [country, setCountry] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSensorMode, setIsSensorMode] = useState(false);
 
   const { toast } = useToast();
   const { data, isLoading } = useJastiperSummaries();
   const deleteMutation = useDeleteProfile();
+  const isOfficer = useIsOfficer();
 
   const summaries: JastiperSummary[] = data?.summaries || [];
 
@@ -397,16 +429,29 @@ export default function JastipersList() {
     return [...keys].sort().reverse();
   }, [summaries]);
 
+  /** Negara yang punya batch, untuk filter. */
+  const countryOptions = useMemo(() => {
+    const keys = new Set<string>();
+    for (const s of summaries) {
+      for (const b of s.batches || []) {
+        if (b.country) keys.add(b.country);
+      }
+    }
+    return [...keys].sort();
+  }, [summaries]);
+
   /**
-   * Periode membatasi batch yang dihitung: batch di luar periode dibuang dan
-   * statistik jastiper dihitung ulang dari batch yang tersisa, supaya kartu
-   * statistik dan daftar selalu memakai angka yang sama.
+   * Periode dan negara membatasi batch yang dihitung: batch di luar filter
+   * dibuang dan statistik jastiper dihitung ulang dari batch yang tersisa,
+   * supaya kartu statistik dan daftar selalu memakai angka yang sama.
    */
   const scoped = useMemo<ScopedSummary[]>(() => {
     return summaries
       .map((s) => {
         const batches = (s.batches || []).filter(
-          (b) => period === "all" || periodKeyOf(b.departureDate) === period,
+          (b) =>
+            (period === "all" || periodKeyOf(b.departureDate) === period) &&
+            (country === "all" || (b.country || "") === country),
         );
         const stats = batches.reduce(
           (acc, b) => {
@@ -425,7 +470,7 @@ export default function JastipersList() {
         return { profile: s.profile, batches, stats };
       })
       .filter((s) => s.batches.length > 0);
-  }, [summaries, period]);
+  }, [summaries, period, country]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim();
@@ -633,8 +678,8 @@ export default function JastipersList() {
       </div>
 
       {/* Stats Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {statCards.map((stat) => (
+      <div className={cn("grid gap-3 sm:gap-4", isOfficer ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-6" : "grid-cols-2 md:grid-cols-3 lg:grid-cols-5")}>
+        {statCards.filter((stat) => !isOfficer || !stat.money).map((stat) => (
           <Card key={stat.label} className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
             <CardContent className="p-3.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
               <div className={cn("w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0", stat.bg)}>
@@ -696,6 +741,27 @@ export default function JastipersList() {
             </Select>
           </div>
 
+          {/* Filter Negara */}
+          <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+            <Globe className="w-4 h-4 sm:w-5 sm:h-5 text-gray-500 shrink-0" />
+            <Select value={country} onValueChange={setCountry}>
+              <SelectTrigger className="h-11 sm:h-12 w-full md:w-[200px] rounded-xl border-gray-200 bg-gray-50 font-bold uppercase tracking-wider text-slate-950 text-xs sm:text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua negara</SelectItem>
+                {countryOptions.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    <span className="flex items-center gap-2">
+                      <CountryFlag country={c} className="w-5 h-3.5" />
+                      {c}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {/* Status Filter */}
           <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
             {[
@@ -725,6 +791,7 @@ export default function JastipersList() {
         <p className="text-xs sm:text-sm font-bold text-gray-500 uppercase tracking-widest">
           Menampilkan {filtered.length} dari {totalJastiper} jastiper
           {period !== "all" ? ` · ${periodLabelOf(period)}` : ""}
+          {country !== "all" ? ` · ${country}` : ""}
         </p>
       </div>
 
@@ -759,6 +826,7 @@ export default function JastipersList() {
               summary={summary}
               onDelete={handleDelete}
               isSensorMode={isSensorMode}
+              isOfficer={isOfficer}
             />
           ))}
         </div>

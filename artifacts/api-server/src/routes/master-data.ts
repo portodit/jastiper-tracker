@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, iphoneModelsTable, iphoneColorsTable, iphoneColorVariantsTable, suppliersTable, offlineStoresTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
+import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -42,7 +43,8 @@ router.get("/iphone-models", async (req, res): Promise<void> => {
       .select()
       .from(iphoneModelsTable)
       .orderBy(iphoneModelsTable.series, iphoneModelsTable.variant, iphoneModelsTable.storage);
-    res.json({ models });
+    // Harga jual proyeksi dipakai menghitung proyeksi profit — disembunyikan dari officer.
+    res.json({ models: isOfficer(res) ? models.map((m) => stripMoney(m)) : models });
   } catch (err) {
     req.log.error({ err }, "Failed to list iphone models");
     res.status(500).json({ error: "Failed to list models" });

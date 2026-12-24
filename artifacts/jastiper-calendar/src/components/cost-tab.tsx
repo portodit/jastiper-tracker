@@ -206,9 +206,11 @@ interface CostTabProps {
   createCost: ReturnType<typeof useCreateCost>;
   updateCost: ReturnType<typeof useUpdateCost>;
   deleteCost: ReturnType<typeof useDeleteCost>;
+  /** Officer hanya boleh melihat pendataan unit: tanpa "biaya lainnya" & "modal unit". */
+  isOfficer?: boolean;
 }
 
-export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost }: CostTabProps) {
+export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost, isOfficer = false }: CostTabProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [activeSubTab, setActiveSubTab] = useState<"biaya" | "modal">("biaya");
@@ -1137,10 +1139,12 @@ export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost
             <DollarSign className="h-4 w-4" />
             Biaya
           </TabsTrigger>
-          <TabsTrigger value="modal" className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-            <Smartphone className="h-4 w-4" />
-            Modal Unit
-          </TabsTrigger>
+          {!isOfficer && (
+            <TabsTrigger value="modal" className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              <Smartphone className="h-4 w-4" />
+              Modal Unit
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* ============ TAB: BIAYA ============ */}
@@ -1368,419 +1372,423 @@ export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost
           </div>
 
           {/* ============ BIAYA LAINNYA ============ */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">
-                Biaya Lainnya
-              </h4>
-              <div className="flex items-center gap-3">
-                <Button onClick={() => openAddLainnya("ongkir_cina")}
-                  className="flex items-center gap-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 transition-all" size="sm">
-                  <Plus className="h-3.5 w-3.5" />
-                  Tambah
-                </Button>
+          {!isOfficer && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">
+                  Biaya Lainnya
+                </h4>
+                <div className="flex items-center gap-3">
+                  <Button onClick={() => openAddLainnya("ongkir_cina")}
+                    className="flex items-center gap-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 transition-all" size="sm">
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah
+                  </Button>
+                </div>
               </div>
-            </div>
-            <Card className="border-border shadow-sm">
-              <div className="overflow-auto">
-                <table className="w-full">
-                  <thead className="bg-muted border-b border-border">
-                    <tr>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Kategori</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Nama Item</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Nominal</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Terbayar</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Sisa</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-center">Status</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {costs.filter(c => c.category !== "unit").length === 0 ? (
+              <Card className="border-border shadow-sm">
+                <div className="overflow-auto">
+                  <table className="w-full">
+                    <thead className="bg-muted border-b border-border">
                       <tr>
-                        <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground italic">
-                          Belum ada data
-                        </td>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Kategori</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Nama Item</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Nominal</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Terbayar</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Sisa</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-center">Status</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Aksi</th>
                       </tr>
-                    ) : (
-                      costs.filter(c => c.category !== "unit").reduce((acc, item) => {
-                        // Deduplicate: skip if same id already rendered
-                        if (acc.find(e => e.id === item.id)) return acc;
-                        acc.push(item);
-                        return acc;
-                      }, [] as typeof costs).map((item) => {
-                        // amount × quantity only for ongkir_cina (RMB price × qty); others already have total amount
-                        const total = item.category === "ongkir_cina" ? Number(item.amount) * Number(item.quantity) : Number(item.amount);
-                        const paid = Number(item.paidAmount ?? 0);
-                        const remaining = total - paid;
-                        const isLunas = remaining <= 0;
-                        const cat = categories.find(x => x.id === item.category);
-                        const pajakItems = costs.filter(c => c.category === "pajak");
-                        const pajakIdx = item.category === "pajak" ? pajakItems.findIndex(p => p.id === item.id) : -1;
-                        return (
-                            <tr key={item.id} className="hover:bg-primary-soft/20 transition-colors group">
-                              <td className="px-4 py-3.5">
-                                <span className="text-[11px] font-bold uppercase bg-muted px-2.5 py-1 rounded-lg text-muted-foreground">
-                                  {cat?.label ?? item.category}
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {costs.filter(c => c.category !== "unit").length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted-foreground italic">
+                            Belum ada data
+                          </td>
+                        </tr>
+                      ) : (
+                        costs.filter(c => c.category !== "unit").reduce((acc, item) => {
+                          // Deduplicate: skip if same id already rendered
+                          if (acc.find(e => e.id === item.id)) return acc;
+                          acc.push(item);
+                          return acc;
+                        }, [] as typeof costs).map((item) => {
+                          // amount × quantity only for ongkir_cina (RMB price × qty); others already have total amount
+                          const total = item.category === "ongkir_cina" ? Number(item.amount) * Number(item.quantity) : Number(item.amount);
+                          const paid = Number(item.paidAmount ?? 0);
+                          const remaining = total - paid;
+                          const isLunas = remaining <= 0;
+                          const cat = categories.find(x => x.id === item.category);
+                          const pajakItems = costs.filter(c => c.category === "pajak");
+                          const pajakIdx = item.category === "pajak" ? pajakItems.findIndex(p => p.id === item.id) : -1;
+                          return (
+                              <tr key={item.id} className="hover:bg-primary-soft/20 transition-colors group">
+                                <td className="px-4 py-3.5">
+                                  <span className="text-[11px] font-bold uppercase bg-muted px-2.5 py-1 rounded-lg text-muted-foreground">
+                                    {cat?.label ?? item.category}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3.5">
+                                  {item.category === "pajak" ? (
+                                    <button
+                                      onDoubleClick={() => openEditLainnya(item)}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-600 bg-blue-600 hover:border-blue-500 hover:bg-blue-500 transition-all cursor-pointer"
+                                      title="Klik 2x untuk edit">
+                                      <span className="text-[11px] font-bold text-white tabular-nums">
+                                        Pajak Orang {pajakIdx + 1}
+                                        </span>
+                                      </button>
+                                  ) : (
+                                    <p className="font-semibold text-sm text-foreground">{item.itemName}</p>
+                                  )}
+                                {item.series && <p className="text-xs text-muted-foreground mt-0.5">Seri: {item.series}</p>}
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-bold text-primary tabular">
+                                  {item.currency && item.currency !== "IDR"
+                                    ? `${CURRENCY_SYMBOLS[item.currency as Currency] || ""} ${formatNumber(item.originalAmount ?? item.amount ?? 0)}`
+                                    : formatCurrency(total)}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-semibold text-success tabular">{formatCurrency(paid)}</span>
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-semibold text-destructive tabular">{formatCurrency(remaining)}</span>
+                              </td>
+                              <td className="px-4 py-3.5 text-center">
+                                <span className={cn(
+                                  "text-[11px] font-bold px-3 py-1 rounded-full uppercase",
+                                  isLunas ? "bg-success-soft text-success" : remaining === total ? "bg-destructive-soft text-destructive" : "bg-warning-soft text-warning"
+                                )}>
+                                  {isLunas ? "LUNAS" : remaining === total ? "BELUM" : "DP"}
                                 </span>
                               </td>
                               <td className="px-4 py-3.5">
-                                {item.category === "pajak" ? (
-                                  <button
-                                    onDoubleClick={() => openEditLainnya(item)}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-600 bg-blue-600 hover:border-blue-500 hover:bg-blue-500 transition-all cursor-pointer"
-                                    title="Klik 2x untuk edit">
-                                    <span className="text-[11px] font-bold text-white tabular-nums">
-                                      Pajak Orang {pajakIdx + 1}
-                                      </span>
+                                <div className="flex items-center justify-end gap-1">
+                                  {!isLunas && (
+                                    <button onClick={() => handleMarkLunas(item)}
+                                      className="p-1.5 rounded-lg text-success hover:bg-success-soft transition-colors" title="Jadikan Lunas">
+                                      <Check className="w-4 h-4" />
                                     </button>
-                                ) : (
-                                  <p className="font-semibold text-sm text-foreground">{item.itemName}</p>
-                                )}
-                              {item.series && <p className="text-xs text-muted-foreground mt-0.5">Seri: {item.series}</p>}
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-bold text-primary tabular">
-                                {item.currency && item.currency !== "IDR"
-                                  ? `${CURRENCY_SYMBOLS[item.currency as Currency] || ""} ${formatNumber(item.originalAmount ?? item.amount ?? 0)}`
-                                  : formatCurrency(total)}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-semibold text-success tabular">{formatCurrency(paid)}</span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-semibold text-destructive tabular">{formatCurrency(remaining)}</span>
-                            </td>
-                            <td className="px-4 py-3.5 text-center">
-                              <span className={cn(
-                                "text-[11px] font-bold px-3 py-1 rounded-full uppercase",
-                                isLunas ? "bg-success-soft text-success" : remaining === total ? "bg-destructive-soft text-destructive" : "bg-warning-soft text-warning"
-                              )}>
-                                {isLunas ? "LUNAS" : remaining === total ? "BELUM" : "DP"}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <div className="flex items-center justify-end gap-1">
-                                {!isLunas && (
-                                  <button onClick={() => handleMarkLunas(item)}
-                                    className="p-1.5 rounded-lg text-success hover:bg-success-soft transition-colors" title="Jadikan Lunas">
-                                    <Check className="w-4 h-4" />
+                                  )}
+                                  <button onClick={() => openEditLainnya(item)}
+                                    className="p-1.5 rounded-lg text-primary hover:bg-primary-soft transition-colors">
+                                    <Edit className="w-4 h-4" />
                                   </button>
-                                )}
-                                <button onClick={() => openEditLainnya(item)}
-                                  className="p-1.5 rounded-lg text-primary hover:bg-primary-soft transition-colors">
-                                  <Edit className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => handleDelete(item.id)}
-                                  className="p-1.5 rounded-lg text-destructive hover:bg-destructive-soft transition-colors">
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                  <tfoot className="bg-primary-soft border-t-2 border-primary/20">
-                    <tr>
-                      <td colSpan={2} className="px-4 py-3.5">
-                        <span className="text-sm font-bold text-foreground">Total</span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-primary tabular">
-                          {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + (c.category === "ongkir_cina" ? Number(c.amount) * Number(c.quantity) : Number(c.amount)), 0))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-success tabular">
-                          {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + Number(c.paidAmount ?? 0), 0))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-destructive tabular">
-                          {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + ((c.category === "ongkir_cina" ? Number(c.amount) * Number(c.quantity) : Number(c.amount)) - Number(c.paidAmount ?? 0)), 0))}
-                        </span>
-                      </td>
-                      <td colSpan={2}></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </Card>
-          </div>
-        </TabsContent>
-
-        {/* ============ TAB: MODAL UNIT ============ */}
-        <TabsContent value="modal">
-          {modalPerUnit.length === 0 ? (
-            <Card className="border-border shadow-sm">
-              <CardContent className="p-12 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-muted mx-auto flex items-center justify-center mb-4">
-                  <Smartphone className="w-8 h-8 text-muted-foreground" />
-                </div>
-                <h3 className="text-base font-bold text-muted-foreground mb-2">
-                  Belum Ada Unit
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Tambahkan biaya unit terlebih dahulu
-                </p>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
-            <Card className="border-border shadow-sm overflow-hidden">
-              <div className="overflow-auto">
-                <table className="w-full">
-                  <thead className="bg-muted border-b border-border">
-                    <tr>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Unit</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Total Modal</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Terbayar</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Sisa</th>
-                      <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Proyeksi Keuntungan</th>
-                      <th className="px-4 py-3.5 w-12"></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {modalByOwner.map(group => (
-                      <Fragment key={group.owner}>
-                        {modalByOwner.length > 1 && (
-                          <tr className="border-t border-border">
-                            <td className="px-4 pt-3.5 pb-1" colSpan={6}>
-                              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                                <Users className="w-3 h-3" />
-                                {group.owner}
-                                <span className="opacity-50">· {group.units.length} unit</span>
-                              </span>
-                            </td>
-                          </tr>
-                        )}
-                        {group.units.map(unit => {
-                      const sisa = unit.totalModal - unit.terbayar;
-                      return (
-                        <Fragment key={unit.costId}>
-                          <tr className="hover:bg-primary-soft/10 transition-colors group cursor-pointer" onClick={() => toggleExpanded(unit.costId)}>
-                            <td className="px-4 py-3.5">
-                              <p className="font-semibold text-sm text-foreground">{unit.itemName}</p>
-                              {unit.imei && <p className="text-xs text-foreground/60 font-mono mt-0.5">{unit.imei}</p>}
-                              {unit.note && <p className="text-[11px] text-foreground/70 italic mt-1">📝 {unit.note}</p>}
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-bold text-primary tabular">{formatCurrency(unit.totalModal)}</span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-semibold text-success tabular">{formatCurrency(unit.terbayar)}</span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              <span className="text-sm font-semibold text-destructive tabular">{formatCurrency(sisa)}</span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right">
-                              {unit.projectedPrice == null ? (
-                                <span className="text-xs text-muted-foreground">-</span>
-                              ) : (
-                                <>
-                                  <span className={cn("text-sm font-bold tabular", (unit.profit ?? 0) >= 0 ? "text-success" : "text-destructive")}>
-                                    {formatCurrency(unit.profit ?? 0)}
-                                  </span>
-                                  <p className="text-[11px] text-muted-foreground mt-0.5">jual {formatCurrency(unit.projectedPrice)}</p>
-                                </>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <button className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted transition-colors">
-                                <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", expandedUnits.has(unit.costId) ? "rotate-180" : "")} />
-                              </button>
-                            </td>
-                          </tr>
-                          {expandedUnits.has(unit.costId) && (
-                            <tr key={`${unit.costId}-detail`}>
-                              <td colSpan={6} className="px-6 py-5 bg-muted/20">
-                                <div className="space-y-4">
-                                  {/* Biaya Unit */}
-                                  <div className="rounded-xl border border-border bg-white overflow-hidden">
-                                    <div className="px-4 py-3 bg-primary/5 border-b border-border">
-                                      <h5 className="text-xs font-bold text-primary uppercase tracking-wider">
-                                        Biaya Unit
-                                      </h5>
-                                    </div>
-                                    <div className="p-4">
-                                      <div className="flex items-center justify-between">
-                                        <div>
-                                          <p className="font-semibold text-sm text-foreground">{unit.breakdown.unit.name}</p>
-                                          {unit.breakdown.unit.imei && <p className="text-xs text-foreground/60 font-mono mt-0.5">IMEI: {unit.breakdown.unit.imei}</p>}
-                                          {unit.breakdown.unit.note && <p className="text-[11px] text-foreground/70 italic mt-1">📝 {unit.breakdown.unit.note}</p>}
-                                          {unit.breakdown.unit.currency && unit.breakdown.unit.currency !== "IDR" && (
-                                            <p className="text-xs text-muted-foreground mt-0.5">{unit.breakdown.unit.currency} {formatNumber(unit.breakdown.unit.originalAmount ?? 0)} @ kurs {unit.breakdown.unit.exchangeRate}</p>
-                                          )}
-                                        </div>
-                                        <div className="text-right">
-                                          <p className="text-sm font-bold text-primary tabular">{formatCurrency(unit.breakdown.unit.amount)}</p>
-                                          <p className="text-xs text-success mt-1">{unit.breakdown.unit.paid >= unit.breakdown.unit.amount ? "Lunas" : "Sisa " + formatCurrency(unit.breakdown.unit.amount - unit.breakdown.unit.paid)}</p>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {/* Biaya Lainnya */}
-                                  <div className="rounded-xl border border-border bg-white overflow-hidden">
-                                    <div className="px-4 py-3 bg-muted border-b border-border">
-                                      <h5 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                                        Biaya Lainnya
-                                      </h5>
-                                    </div>
-                                    <div className="divide-y divide-border">
-                                      {[
-                                        { label: "Ongkir Luar Negeri", amount: unit.perUnitOngkirCina, paid: unit.breakdown.ongkirCina.paid, icon: Truck },
-                                        { label: "Ongkir Indo", amount: unit.perUnitOngkirIndo, paid: unit.breakdown.ongkirIndo.paid, icon: Truck },
-                                        { label: "Fee Jastip", amount: unit.perUnitFeeJastip, paid: unit.breakdown.feeJastip.paid, icon: DollarSign },
-                                      ].filter(i => i.amount > 0).map(item => {
-                                        const s = item.amount - item.paid;
-                                        return (
-                                          <div key={item.label} className="flex items-center justify-between px-4 py-3">
-                                            <div className="flex items-center gap-2">
-                                              <item.icon className="w-3.5 h-3.5 text-muted-foreground" />
-                                              <span className="text-sm font-medium text-foreground">{item.label}</span>
-                                            </div>
-                                            <div className="text-right">
-                                              <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(item.amount)}</p>
-                                              <p className="text-[11px]" style={{ color: s <= 0 ? 'var(--success)' : 'var(--warning)' }}>{s <= 0 ? "Lunas" : "Sisa " + formatCurrency(s)}</p>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-
-                                      {unit.breakdown.pajak.map((p, i) => {
-                                        const s = p.amount - p.paid;
-                                        return (
-                                          <div key={`pajak-${i}`} className="flex items-center justify-between px-4 py-3">
-                                            <div className="flex items-center gap-2">
-                                              <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
-                                              <span className="text-sm font-medium text-foreground">{p.name}</span>
-                                            </div>
-                                            <div className="text-right">
-                                              <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(p.amount)}</p>
-                                              <p className="text-[11px]" style={{ color: s <= 0 ? 'var(--success)' : 'var(--warning)' }}>{s <= 0 ? "Lunas" : "Sisa " + formatCurrency(s)}</p>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-
-                                      {unit.breakdown.servis.map((s, i) => {
-                                        const remaining = s.amount - s.paid;
-                                        return (
-                                          <div key={`servis-${i}`} className="flex items-center justify-between px-4 py-3">
-                                            <div className="flex items-center gap-2">
-                                              <Wrench className="w-3.5 h-3.5 text-muted-foreground" />
-                                              <span className="text-sm font-medium text-foreground">{s.name}</span>
-                                            </div>
-                                            <div className="text-right">
-                                              <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(s.amount)}</p>
-                                              <p className="text-[11px]" style={{ color: remaining <= 0 ? 'var(--success)' : 'var(--warning)' }}>{remaining <= 0 ? "Lunas" : "Sisa " + formatCurrency(remaining)}</p>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-
-                                      {unit.breakdown.dus.map((d, i) => {
-                                        const remaining = d.amount - d.paid;
-                                        return (
-                                          <div key={`dus-${i}`} className="flex items-center justify-between px-4 py-3">
-                                            <div className="flex items-center gap-2">
-                                              <Package className="w-3.5 h-3.5 text-muted-foreground" />
-                                              <span className="text-sm font-medium text-foreground">{d.name}</span>
-                                            </div>
-                                            <div className="text-right">
-                                              <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(d.amount)}</p>
-                                              <p className="text-[11px]" style={{ color: remaining <= 0 ? 'var(--success)' : 'var(--warning)' }}>{remaining <= 0 ? "Lunas" : "Sisa " + formatCurrency(remaining)}</p>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
+                                  <button onClick={() => handleDelete(item.id)}
+                                    className="p-1.5 rounded-lg text-destructive hover:bg-destructive-soft transition-colors">
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
                                 </div>
                               </td>
                             </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                        {modalByOwner.length > 1 && (
-                          <tr className="border-t border-border/60">
-                            <td className="px-4 py-2">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                                Subtotal
-                              </span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <span className="text-xs font-bold text-primary tabular">
-                                {formatCurrency(group.units.reduce((s, u) => s + u.totalModal, 0))}
-                              </span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <span className="text-xs font-bold text-success tabular">
-                                {formatCurrency(group.units.reduce((s, u) => s + u.terbayar, 0))}
-                              </span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <span className="text-xs font-bold text-destructive tabular">
-                                {formatCurrency(group.units.reduce((s, u) => s + (u.totalModal - u.terbayar), 0))}
-                              </span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right">
-                              <span className="text-xs font-bold text-success tabular">
-                                {formatCurrency(group.units.reduce((s, u) => s + (u.profit ?? 0), 0))}
-                              </span>
-                            </td>
-                            <td></td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-primary-soft border-t-2 border-primary/20">
-                    <tr>
-                      <td className="px-4 py-3.5">
-                        <span className="text-sm font-bold text-foreground">
-                          {modalByOwner.length > 1 ? "Total Keseluruhan" : "Total"} ({modalPerUnit.length} Unit)
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-primary tabular">
-                          {formatCurrency(modalPerUnit.reduce((s, u) => s + u.totalModal, 0))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-success tabular">
-                          {formatCurrency(modalPerUnit.reduce((s, u) => s + u.terbayar, 0))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-destructive tabular">
-                          {formatCurrency(modalPerUnit.reduce((s, u) => s + (u.totalModal - u.terbayar), 0))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <span className="text-sm font-bold text-success tabular">
-                          {formatCurrency(modalPerUnit.reduce((s, u) => s + (u.profit ?? 0), 0))}
-                        </span>
-                      </td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </Card>
-            <Card className="border-border shadow-sm xl:sticky xl:top-4">
-              <CardContent className="p-4">
-                <HargaJualPanel modelIds={modelIdsInBatch} />
-              </CardContent>
-            </Card>
+                          );
+                        })
+                      )}
+                    </tbody>
+                    <tfoot className="bg-primary-soft border-t-2 border-primary/20">
+                      <tr>
+                        <td colSpan={2} className="px-4 py-3.5">
+                          <span className="text-sm font-bold text-foreground">Total</span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-primary tabular">
+                            {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + (c.category === "ongkir_cina" ? Number(c.amount) * Number(c.quantity) : Number(c.amount)), 0))}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-success tabular">
+                            {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + Number(c.paidAmount ?? 0), 0))}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-destructive tabular">
+                            {formatCurrency(costs.filter(c => c.category !== "unit").reduce((s, c) => s + ((c.category === "ongkir_cina" ? Number(c.amount) * Number(c.quantity) : Number(c.amount)) - Number(c.paidAmount ?? 0)), 0))}
+                          </span>
+                        </td>
+                        <td colSpan={2}></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </Card>
             </div>
           )}
         </TabsContent>
+
+        {/* ============ TAB: MODAL UNIT ============ */}
+        {!isOfficer && (
+          <TabsContent value="modal">
+            {modalPerUnit.length === 0 ? (
+              <Card className="border-border shadow-sm">
+                <CardContent className="p-12 text-center">
+                  <div className="w-16 h-16 rounded-2xl bg-muted mx-auto flex items-center justify-center mb-4">
+                    <Smartphone className="w-8 h-8 text-muted-foreground" />
+                  </div>
+                  <h3 className="text-base font-bold text-muted-foreground mb-2">
+                    Belum Ada Unit
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Tambahkan biaya unit terlebih dahulu
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-4 items-start">
+              <Card className="border-border shadow-sm overflow-hidden">
+                <div className="overflow-auto">
+                  <table className="w-full">
+                    <thead className="bg-muted border-b border-border">
+                      <tr>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-left">Unit</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Total Modal</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Terbayar</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Sisa</th>
+                        <th className="px-4 py-3.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider text-right">Proyeksi Keuntungan</th>
+                        <th className="px-4 py-3.5 w-12"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {modalByOwner.map(group => (
+                        <Fragment key={group.owner}>
+                          {modalByOwner.length > 1 && (
+                            <tr className="border-t border-border">
+                              <td className="px-4 pt-3.5 pb-1" colSpan={6}>
+                                <span className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  <Users className="w-3 h-3" />
+                                  {group.owner}
+                                  <span className="opacity-50">· {group.units.length} unit</span>
+                                </span>
+                              </td>
+                            </tr>
+                          )}
+                          {group.units.map(unit => {
+                        const sisa = unit.totalModal - unit.terbayar;
+                        return (
+                          <Fragment key={unit.costId}>
+                            <tr className="hover:bg-primary-soft/10 transition-colors group cursor-pointer" onClick={() => toggleExpanded(unit.costId)}>
+                              <td className="px-4 py-3.5">
+                                <p className="font-semibold text-sm text-foreground">{unit.itemName}</p>
+                                {unit.imei && <p className="text-xs text-foreground/60 font-mono mt-0.5">{unit.imei}</p>}
+                                {unit.note && <p className="text-[11px] text-foreground/70 italic mt-1">📝 {unit.note}</p>}
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-bold text-primary tabular">{formatCurrency(unit.totalModal)}</span>
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-semibold text-success tabular">{formatCurrency(unit.terbayar)}</span>
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                <span className="text-sm font-semibold text-destructive tabular">{formatCurrency(sisa)}</span>
+                              </td>
+                              <td className="px-4 py-3.5 text-right">
+                                {unit.projectedPrice == null ? (
+                                  <span className="text-xs text-muted-foreground">-</span>
+                                ) : (
+                                  <>
+                                    <span className={cn("text-sm font-bold tabular", (unit.profit ?? 0) >= 0 ? "text-success" : "text-destructive")}>
+                                      {formatCurrency(unit.profit ?? 0)}
+                                    </span>
+                                    <p className="text-[11px] text-muted-foreground mt-0.5">jual {formatCurrency(unit.projectedPrice)}</p>
+                                  </>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <button className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted transition-colors">
+                                  <ChevronDown className={cn("w-4 h-4 transition-transform duration-200", expandedUnits.has(unit.costId) ? "rotate-180" : "")} />
+                                </button>
+                              </td>
+                            </tr>
+                            {expandedUnits.has(unit.costId) && (
+                              <tr key={`${unit.costId}-detail`}>
+                                <td colSpan={6} className="px-6 py-5 bg-muted/20">
+                                  <div className="space-y-4">
+                                    {/* Biaya Unit */}
+                                    <div className="rounded-xl border border-border bg-white overflow-hidden">
+                                      <div className="px-4 py-3 bg-primary/5 border-b border-border">
+                                        <h5 className="text-xs font-bold text-primary uppercase tracking-wider">
+                                          Biaya Unit
+                                        </h5>
+                                      </div>
+                                      <div className="p-4">
+                                        <div className="flex items-center justify-between">
+                                          <div>
+                                            <p className="font-semibold text-sm text-foreground">{unit.breakdown.unit.name}</p>
+                                            {unit.breakdown.unit.imei && <p className="text-xs text-foreground/60 font-mono mt-0.5">IMEI: {unit.breakdown.unit.imei}</p>}
+                                            {unit.breakdown.unit.note && <p className="text-[11px] text-foreground/70 italic mt-1">📝 {unit.breakdown.unit.note}</p>}
+                                            {unit.breakdown.unit.currency && unit.breakdown.unit.currency !== "IDR" && (
+                                              <p className="text-xs text-muted-foreground mt-0.5">{unit.breakdown.unit.currency} {formatNumber(unit.breakdown.unit.originalAmount ?? 0)} @ kurs {unit.breakdown.unit.exchangeRate}</p>
+                                            )}
+                                          </div>
+                                          <div className="text-right">
+                                            <p className="text-sm font-bold text-primary tabular">{formatCurrency(unit.breakdown.unit.amount)}</p>
+                                            <p className="text-xs text-success mt-1">{unit.breakdown.unit.paid >= unit.breakdown.unit.amount ? "Lunas" : "Sisa " + formatCurrency(unit.breakdown.unit.amount - unit.breakdown.unit.paid)}</p>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Biaya Lainnya */}
+                                    <div className="rounded-xl border border-border bg-white overflow-hidden">
+                                      <div className="px-4 py-3 bg-muted border-b border-border">
+                                        <h5 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                                          Biaya Lainnya
+                                        </h5>
+                                      </div>
+                                      <div className="divide-y divide-border">
+                                        {[
+                                          { label: "Ongkir Luar Negeri", amount: unit.perUnitOngkirCina, paid: unit.breakdown.ongkirCina.paid, icon: Truck },
+                                          { label: "Ongkir Indo", amount: unit.perUnitOngkirIndo, paid: unit.breakdown.ongkirIndo.paid, icon: Truck },
+                                          { label: "Fee Jastip", amount: unit.perUnitFeeJastip, paid: unit.breakdown.feeJastip.paid, icon: DollarSign },
+                                        ].filter(i => i.amount > 0).map(item => {
+                                          const s = item.amount - item.paid;
+                                          return (
+                                            <div key={item.label} className="flex items-center justify-between px-4 py-3">
+                                              <div className="flex items-center gap-2">
+                                                <item.icon className="w-3.5 h-3.5 text-muted-foreground" />
+                                                <span className="text-sm font-medium text-foreground">{item.label}</span>
+                                              </div>
+                                              <div className="text-right">
+                                                <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(item.amount)}</p>
+                                                <p className="text-[11px]" style={{ color: s <= 0 ? 'var(--success)' : 'var(--warning)' }}>{s <= 0 ? "Lunas" : "Sisa " + formatCurrency(s)}</p>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+
+                                        {unit.breakdown.pajak.map((p, i) => {
+                                          const s = p.amount - p.paid;
+                                          return (
+                                            <div key={`pajak-${i}`} className="flex items-center justify-between px-4 py-3">
+                                              <div className="flex items-center gap-2">
+                                                <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
+                                                <span className="text-sm font-medium text-foreground">{p.name}</span>
+                                              </div>
+                                              <div className="text-right">
+                                                <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(p.amount)}</p>
+                                                <p className="text-[11px]" style={{ color: s <= 0 ? 'var(--success)' : 'var(--warning)' }}>{s <= 0 ? "Lunas" : "Sisa " + formatCurrency(s)}</p>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+
+                                        {unit.breakdown.servis.map((s, i) => {
+                                          const remaining = s.amount - s.paid;
+                                          return (
+                                            <div key={`servis-${i}`} className="flex items-center justify-between px-4 py-3">
+                                              <div className="flex items-center gap-2">
+                                                <Wrench className="w-3.5 h-3.5 text-muted-foreground" />
+                                                <span className="text-sm font-medium text-foreground">{s.name}</span>
+                                              </div>
+                                              <div className="text-right">
+                                                <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(s.amount)}</p>
+                                                <p className="text-[11px]" style={{ color: remaining <= 0 ? 'var(--success)' : 'var(--warning)' }}>{remaining <= 0 ? "Lunas" : "Sisa " + formatCurrency(remaining)}</p>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+
+                                        {unit.breakdown.dus.map((d, i) => {
+                                          const remaining = d.amount - d.paid;
+                                          return (
+                                            <div key={`dus-${i}`} className="flex items-center justify-between px-4 py-3">
+                                              <div className="flex items-center gap-2">
+                                                <Package className="w-3.5 h-3.5 text-muted-foreground" />
+                                                <span className="text-sm font-medium text-foreground">{d.name}</span>
+                                              </div>
+                                              <div className="text-right">
+                                                <p className="text-sm font-semibold text-foreground tabular">{formatCurrency(d.amount)}</p>
+                                                <p className="text-[11px]" style={{ color: remaining <= 0 ? 'var(--success)' : 'var(--warning)' }}>{remaining <= 0 ? "Lunas" : "Sisa " + formatCurrency(remaining)}</p>
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                          {modalByOwner.length > 1 && (
+                            <tr className="border-t border-border/60">
+                              <td className="px-4 py-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  Subtotal
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <span className="text-xs font-bold text-primary tabular">
+                                  {formatCurrency(group.units.reduce((s, u) => s + u.totalModal, 0))}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <span className="text-xs font-bold text-success tabular">
+                                  {formatCurrency(group.units.reduce((s, u) => s + u.terbayar, 0))}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <span className="text-xs font-bold text-destructive tabular">
+                                  {formatCurrency(group.units.reduce((s, u) => s + (u.totalModal - u.terbayar), 0))}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <span className="text-xs font-bold text-success tabular">
+                                  {formatCurrency(group.units.reduce((s, u) => s + (u.profit ?? 0), 0))}
+                                </span>
+                              </td>
+                              <td></td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-primary-soft border-t-2 border-primary/20">
+                      <tr>
+                        <td className="px-4 py-3.5">
+                          <span className="text-sm font-bold text-foreground">
+                            {modalByOwner.length > 1 ? "Total Keseluruhan" : "Total"} ({modalPerUnit.length} Unit)
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-primary tabular">
+                            {formatCurrency(modalPerUnit.reduce((s, u) => s + u.totalModal, 0))}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-success tabular">
+                            {formatCurrency(modalPerUnit.reduce((s, u) => s + u.terbayar, 0))}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-destructive tabular">
+                            {formatCurrency(modalPerUnit.reduce((s, u) => s + (u.totalModal - u.terbayar), 0))}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <span className="text-sm font-bold text-success tabular">
+                            {formatCurrency(modalPerUnit.reduce((s, u) => s + (u.profit ?? 0), 0))}
+                          </span>
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </Card>
+              <Card className="border-border shadow-sm xl:sticky xl:top-4">
+                <CardContent className="p-4">
+                  <HargaJualPanel modelIds={modelIdsInBatch} />
+                </CardContent>
+              </Card>
+              </div>
+            )}
+          </TabsContent>
+        )}
       </Tabs>
 
 

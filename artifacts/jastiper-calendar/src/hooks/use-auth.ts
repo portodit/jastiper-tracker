@@ -67,3 +67,9 @@ export function useAuth() {
 
   return { token, user, isAuthenticated: !!token, login, logout, refreshUser };
 }
+
+/** True kalau user yang login adalah officer (bukan admin). */
+export function useIsOfficer(): boolean {
+  const { user } = useAuth();
+  return user?.role === "officer";
+}
