@@ -18,6 +18,7 @@ artifacts/api-server/index.mjs.map
 cookies.txt
 pw_hash.txt
 login.json
+login-officer.json
 .vps-credentials.py
 
 # Log & runtime
@@ -43,3 +44,5 @@ artifacts/api-server/_nul
 # OS
 .DS_Store
 Thumbs.db
+.vps-credentials.json
+__pycache__/

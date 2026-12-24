@@ -1,0 +1,122 @@
+name: Deploy VPS
+
+# Deploy otomatis ke VPS setiap push ke main, atau manual dari tab Actions.
+#
+# Secrets yang harus dibuat di repo (Settings > Secrets and variables > Actions):
+#   VPS_HOST      - IP/host VPS              (contoh: 103.55.38.154)
+#   VPS_USER      - user SSH                  (contoh: root)
+#   VPS_PASSWORD  - password SSH              (biarkan kosong kalau pakai key)
+#   VPS_SSH_KEY   - private key (opsional, kalau password login dimatikan)
+#
+# Catatan: file jastiper_db.dump TIDAK ada di repo, jadi job ini tidak menimpa
+# data database di VPS. Migrasi data pertama kali dilakukan manual dari laptop
+# (python scripts/deploy_vps.py --build).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      skip_build:
+        description: "Deploy tanpa build ulang (pakai bundle terakhir)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.9.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build API server
+        run: pnpm --filter @workspace/api-server run build
+
+      - name: Build frontend
+        run: pnpm --filter @workspace/jastiper-calendar run build
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-bundle
+          path: |
+            artifacts/api-server/dist
+            artifacts/jastiper-calendar/dist/public
+          retention-days: 3
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy ke VPS
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      # Kalau secret belum diisi, job dilewati (bukan gagal) supaya push pertama
+      # tidak redden. Isi secret di Settings > Secrets and variables > Actions.
+      - name: Cek secret VPS
+        id: cfg
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          if [ -n "$VPS_HOST" ] && [ -n "$VPS_USER" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Secret VPS belum lengkap - deploy dilewati."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.ready == 'true'
+
+      - uses: actions/download-artifact@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          name: app-bundle
+          path: .
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install paramiko
+        if: steps.cfg.outputs.ready == 'true'
+        run: pip install --quiet paramiko
+
+      - name: Deploy (SSH via paramiko)
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ "${{ inputs.skip_build }}" = "true" ]; then
+            python scripts/deploy_vps.py --skip-upload
+          else
+            python scripts/deploy_vps.py --build
+          fi
+
+      - name: Verifikasi
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          sleep 5
+          curl -fsS --max-time 15 http://${{ secrets.VPS_HOST }}/api/healthz && echo " <- healthz OK"
+          curl -fsS -o /dev/null -w "root page -> %{http_code}\n" --max-time 15 http://${{ secrets.VPS_HOST }}/
