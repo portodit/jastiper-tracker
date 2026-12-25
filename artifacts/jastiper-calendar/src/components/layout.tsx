@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutGrid, Users, ShoppingBag, TrendingUp, LogOut, Package, Trophy, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserCog, CalendarCheck } from "lucide-react";
+import { LayoutGrid, Users, ShoppingBag, TrendingUp, LogOut, Package, Trophy, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserCog, CalendarCheck, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useState } from "react";
@@ -38,7 +38,7 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
-function SidebarContent({ onNav, expanded = true, user, onLogout }: { onNav?: () => void; expanded?: boolean; user?: LayoutUser; onLogout?: () => void }) {
+function SidebarContent({ onNav, expanded = true, user, onLogout, onClose }: { onNav?: () => void; expanded?: boolean; user?: LayoutUser; onLogout?: () => void; onClose?: () => void }) {
   const [location] = useLocation();
 
   return (
@@ -54,13 +54,22 @@ function SidebarContent({ onNav, expanded = true, user, onLogout }: { onNav?: ()
             <span className="text-[10px] text-gray-500 font-medium leading-tight mt-0.5">Inventaris</span>
           </div>
         )}
+        {onClose && (
+          <button
+            onClick={onClose}
+            aria-label="Tutup menu"
+            className="ml-auto w-9 h-9 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
       </div>
 
       {/* Divider */}
       <div className={cn("h-px bg-gray-100 mb-3 transition-all duration-300", expanded ? "mx-3" : "mx-2")} />
 
       {/* Nav items */}
-      <nav className={cn("flex flex-col gap-0.5 transition-all duration-300", expanded ? "px-3" : "px-2")}>
+      <nav className={cn("flex flex-col gap-0.5 overflow-y-auto transition-all duration-300", expanded ? "px-3" : "px-2")}>
         {navItems.filter((item) => !item.adminOnly || user?.role === "admin").map((item) => {
           const active = location === item.href || (item.href !== "/" && location.startsWith(item.href));
           return (
@@ -68,7 +77,7 @@ function SidebarContent({ onNav, expanded = true, user, onLogout }: { onNav?: ()
               <div
                 title={!expanded ? item.label : undefined}
                 className={cn(
-                  "flex items-center gap-3 text-[13px] font-semibold cursor-pointer transition-all duration-200 rounded-lg h-10",
+                  "flex items-center gap-3 text-[13px] font-semibold cursor-pointer transition-all duration-200 rounded-lg h-11 md:h-10",
                   expanded ? "px-2.5 justify-start" : "px-2.5 justify-center",
                   active
                     ? "bg-blue-600 text-white"
@@ -155,27 +164,47 @@ export function Layout({ children, onLogout, user }: { children: React.ReactNode
 
       <div className="flex flex-1 flex-col min-w-0 min-h-screen">
         {/* Mobile header */}
-        <header className="flex h-16 items-center gap-3 border-b bg-white px-4 md:hidden shadow-sm">
+        <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-white/95 backdrop-blur px-3 md:hidden shadow-sm">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl hover:bg-gray-100">
-                <Package className="h-5 w-5" />
+              <Button variant="ghost" size="icon" aria-label="Buka menu" className="h-10 w-10 shrink-0 rounded-xl hover:bg-gray-100">
+                <Menu className="h-5 w-5 text-gray-700" />
               </Button>
             </SheetTrigger>
-            <SheetContent side="left" className="w-[220px] p-0 bg-white border-r border-gray-100">
-              <SidebarContent onNav={() => setMobileOpen(false)} expanded user={user} onLogout={onLogout} />
+            <SheetContent side="left" className="w-[280px] max-w-[85vw] p-0 bg-white border-r border-gray-100">
+              <SidebarContent
+                onNav={() => setMobileOpen(false)}
+                onClose={() => setMobileOpen(false)}
+                expanded
+                user={user}
+                onLogout={onLogout}
+              />
             </SheetContent>
           </Sheet>
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center shrink-0">
               <Package className="w-4 h-4 text-white" />
             </div>
-            <span className="text-[15px] font-black tracking-tight text-gray-900 truncate">{APP_NAME}</span>
+            <span className="text-sm sm:text-[15px] font-black tracking-tight text-gray-900 truncate">{APP_NAME}</span>
           </div>
+          {user && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide bg-blue-600 text-white">
+                {user.role}
+              </span>
+              <button
+                onClick={onLogout}
+                aria-label="Keluar"
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-gray-500 hover:bg-red-50 hover:text-red-600"
+              >
+                <LogOut className="w-[17px] h-[17px]" />
+              </button>
+            </div>
+          )}
         </header>
 
         <main className="flex-1 overflow-auto bg-gray-50">
-          <div className="max-w-[1600px] mx-auto px-4 md:px-8 py-8 lg:py-10">
+          <div className="max-w-[1600px] mx-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6 lg:py-10">
             {children}
           </div>
         </main>
