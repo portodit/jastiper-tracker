@@ -206,7 +206,7 @@ function StatDetailDialog({
           titleRef.current?.focus();
         }}
       >
-        <DialogHeader className="px-6 pt-6 pb-4 border-b border-gray-100">
+        <DialogHeader className="px-4 sm:px-6 pt-4 sm:pt-6 pb-4 border-b border-gray-100">
           <DialogTitle
             ref={titleRef}
             tabIndex={-1}
@@ -219,7 +219,7 @@ function StatDetailDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="overflow-y-auto max-h-[68vh] px-4 sm:px-6 py-4">
+        <div className="overflow-auto max-h-[68vh] px-4 sm:px-6 py-4">
           {rows.length === 0 ? (
             <p className="text-center text-sm font-bold text-gray-500 py-10">
               Tidak ada data untuk rincian ini
@@ -360,11 +360,11 @@ function FinanceTile({
 
   return (
     <div className="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2.5 text-left">
-      <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">{label}</p>
+      <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">{label}</p>
       <p className={cn("text-sm sm:text-base font-extrabold tabular-nums leading-none mt-1.5 truncate", toneClass)} title={value}>
         {value}
       </p>
-      {hint && <p className="text-[10px] font-semibold text-gray-500 leading-none mt-1.5">{hint}</p>}
+      {hint && <p className="text-[11px] sm:text-[10px] font-semibold text-gray-500 leading-none mt-1.5">{hint}</p>}
     </div>
   );
 }
@@ -496,8 +496,11 @@ function JastiperRow({ summary, onDelete, isSensorMode, isOfficer }: {
         </div>
 
         {/* Info */}
-        <div className="flex-1 min-w-[190px]">
-          <h3 className="font-extrabold text-ink text-title uppercase tracking-tight truncate">
+        <div className="flex-1 min-w-[160px] sm:min-w-[190px]">
+          <h3
+            className="font-extrabold text-ink text-base sm:text-title uppercase tracking-tight leading-tight line-clamp-2 sm:truncate"
+            title={maskName(summary.profile.name)}
+          >
             {maskName(summary.profile.name)}
           </h3>
           <div className="flex items-center gap-2 mt-2 flex-wrap">
@@ -527,30 +530,30 @@ function JastiperRow({ summary, onDelete, isSensorMode, isOfficer }: {
         <div className="order-3 lg:order-none w-full lg:w-auto shrink-0">
           <div className={cn("grid gap-px bg-gray-100 border border-gray-100 rounded-xl overflow-hidden", isOfficer ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-5")}>
             <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Unit</p>
+              <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Unit</p>
               <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalUnits}</p>
             </div>
             <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Pax</p>
+              <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Pax</p>
               <p className="text-lg sm:text-xl font-extrabold text-slate-950 tabular-nums leading-none mt-1.5">{stats.totalPax}</p>
             </div>
             {!isOfficer && (
               <>
                 <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Modal</p>
-                  <p className="text-sm sm:text-base font-bold text-slate-800 tabular-nums leading-none mt-1.5 whitespace-nowrap">
+                  <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Modal</p>
+                  <p className="text-[13px] sm:text-base font-bold text-slate-800 tabular-nums leading-none mt-1.5 break-words sm:whitespace-nowrap">
                     {maskValue(formatCurrency(stats.totalModal))}
                   </p>
                 </div>
                 <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Kurang</p>
-                  <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalKekurangan > 0 ? "text-red-600" : "text-gray-500")}>
+                  <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Kurang</p>
+                  <p className={cn("text-[13px] sm:text-base font-bold tabular-nums leading-none mt-1.5 break-words sm:whitespace-nowrap", stats.totalKekurangan > 0 ? "text-red-600" : "text-gray-500")}>
                     {maskValue(formatCurrency(stats.totalKekurangan))}
                   </p>
                 </div>
                 <div className="bg-white px-3 sm:px-5 py-2.5 text-center min-w-0">
-                  <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Profit</p>
-                  <p className={cn("text-sm sm:text-base font-bold tabular-nums leading-none mt-1.5 whitespace-nowrap", stats.totalProfit > 0 ? "text-emerald-700" : "text-red-600")}>
+                  <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-widest leading-none">Profit</p>
+                  <p className={cn("text-[13px] sm:text-base font-bold tabular-nums leading-none mt-1.5 break-words sm:whitespace-nowrap", stats.totalProfit > 0 ? "text-emerald-700" : "text-red-600")}>
                     {stats.totalProfit > 0 ? "+" : ""}{maskValue(formatCurrency(stats.totalProfit))}
                   </p>
                 </div>
@@ -728,6 +731,8 @@ export default function JastipersList() {
   const totalPax = scoped.reduce((acc, s) => acc + (s.stats.totalPax || 0), 0);
 
   // Profit dipisah per status batch: yang sudah selesai vs yang masih berjalan.
+  // Batch tanpa unit item (masih DP fee, unit belum ada) belum punya pendapatan
+  // yang bisa dihitung, jadi tidak dihitung sama sekali — bukan pengurang.
   const profitSplit = useMemo(() => {
     let modalSelesai = 0;
     let profitSelesai = 0;
@@ -735,10 +740,17 @@ export default function JastipersList() {
     let profitOngoing = 0;
     let paxSelesai = 0;
     let paxOngoing = 0;
+    let skipSelesai = 0;
+    let skipOngoing = 0;
     for (const s of scoped) {
       for (const b of s.batches) {
         const f = b.finance;
         if (!f) continue;
+        if ((f.totalUnits || 0) === 0) {
+          if (isDone(b)) skipSelesai += 1;
+          else skipOngoing += 1;
+          continue;
+        }
         if (isDone(b)) {
           modalSelesai += f.totalModal || 0;
           profitSelesai += f.profit || 0;
@@ -750,7 +762,16 @@ export default function JastipersList() {
         }
       }
     }
-    return { modalSelesai, profitSelesai, modalOngoing, profitOngoing, paxSelesai, paxOngoing };
+    return {
+      modalSelesai,
+      profitSelesai,
+      modalOngoing,
+      profitOngoing,
+      paxSelesai,
+      paxOngoing,
+      skipSelesai,
+      skipOngoing,
+    };
   }, [scoped]);
 
   // Margin profit batch aktif terhadap modalnya (kasih persennya).
@@ -786,9 +807,11 @@ export default function JastipersList() {
     const batchRows = (
       pick: (b: SummaryBatch) => boolean,
       cols: { key: string; label: string }[],
-    ): { rows: DetailRow[]; total: Record<string, string> } => {
+      onlyWithUnit = false,
+    ): { rows: DetailRow[]; total: Record<string, string>; skipped: number } => {
       const rows: DetailRow[] = [];
       const total: Record<string, string> = {};
+      let skipped = 0;
       for (const s of scoped) {
         for (const b of s.batches) {
           if (!pick(b)) continue;
@@ -797,6 +820,11 @@ export default function JastipersList() {
           const code = b.batchCode?.trim() || b.batchName?.trim() || "Batch";
           const quota = b.totalUnit || 0;
           const filled = f.totalUnits || 0;
+          // Tanpa unit item belum ada pendapatan yang bisa dihitung.
+          if (onlyWithUnit && filled === 0) {
+            skipped += 1;
+            continue;
+          }
           const values: Record<string, string> = {
             unit: quota > filled ? `${filled}/${quota}` : String(filled),
             pax: String(b.pax || 1),
@@ -836,7 +864,7 @@ export default function JastipersList() {
         else if (c.key === "persen")
           total[c.key] = percent(sum((r) => r.sort.profit), sum((r) => r.sort.modal));
       }
-      return { rows, total };
+      return { rows, total, skipped };
     };
 
     /** Baris per jastiper (dipakai kartu modal, unit, pax, profit total). */
@@ -996,10 +1024,12 @@ export default function JastipersList() {
     // --- Total Profit (Selesai) ---
     {
       const cols = colsOf(["modal", "profit", "persen"]);
-      const { rows, total } = batchRows((b) => isDone(b), cols);
+      const { rows, total, skipped } = batchRows((b) => isDone(b), cols, true);
       out["Total Profit (Selesai)"] = {
         title: "Total Profit (Selesai)",
-        description: "Profit tiap batch yang sudah selesai",
+        description: `Profit tiap batch yang sudah selesai${
+          skipped ? ` · ${skipped} batch tanpa unit item belum dihitung` : ""
+        }`,
         columns: cols,
         rows,
         total,
@@ -1008,10 +1038,14 @@ export default function JastipersList() {
     // --- Total Profit (Ongoing) ---
     {
       const cols = colsOf(["modal", "profit", "persen"]);
-      const { rows, total } = batchRows((b) => !isDone(b), cols);
+      const { rows, total, skipped } = batchRows((b) => !isDone(b), cols, true);
       out["Total Profit (Ongoing)"] = {
         title: "Total Profit (Ongoing)",
-        description: "Profit tiap batch yang masih berjalan",
+        description: `Profit tiap batch yang masih berjalan dan sudah punya unit item${
+          skipped
+            ? ` · ${skipped} batch tanpa unit item (DP fee) belum dihitung, bukan pengurang`
+            : ""
+        }`,
         columns: cols,
         rows,
         total,
@@ -1020,10 +1054,12 @@ export default function JastipersList() {
     // --- Total Profit Keseluruhan ---
     {
       const cols = colsOf(["modal", "profit", "persen"]);
-      const { rows, total } = batchRows(() => true, cols);
+      const { rows, total, skipped } = batchRows(() => true, cols, true);
       out["Total Profit Keseluruhan"] = {
         title: "Total Profit Keseluruhan",
-        description: "Profit seluruh batch (selesai + ongoing)",
+        description: `Profit seluruh batch (selesai + ongoing)${
+          skipped ? ` · ${skipped} batch tanpa unit item belum dihitung` : ""
+        }`,
         columns: cols,
         rows,
         total,
@@ -1101,7 +1137,7 @@ export default function JastipersList() {
         ongoingMargin != null
           ? `${formatPercent(ongoingMargin)} modal${
               profitPerPaxOngoing != null ? ` · ${formatCompactCurrency(profitPerPaxOngoing)}/pax` : ""
-            }`
+            }${profitSplit.skipOngoing ? ` · ${profitSplit.skipOngoing} batch DP belum dihitung` : ""}`
           : "tidak ada batch aktif",
       money: true,
       icon: TrendingUp,
@@ -1120,6 +1156,10 @@ export default function JastipersList() {
         totalMargin != null
           ? `${formatPercent(totalMargin)} modal${
               profitPerPaxTotal != null ? ` · ${formatCompactCurrency(profitPerPaxTotal)}/pax` : ""
+            }${
+              profitSplit.skipSelesai + profitSplit.skipOngoing
+                ? ` · ${profitSplit.skipSelesai + profitSplit.skipOngoing} batch tanpa unit belum dihitung`
+                : ""
             }`
           : undefined,
       money: true,
@@ -1135,10 +1175,10 @@ export default function JastipersList() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 lg:gap-6">
         <div>
-          <h1 className="text-display text-ink">
+          <h1 className="text-2xl sm:text-display text-ink">
             Database Jastiper
           </h1>
-          <p className="text-body text-gray-500 mt-2">
+          <p className="text-xs sm:text-body text-gray-500 mt-1.5 sm:mt-2">
             Daftar semua jastiper dan batch
           </p>
         </div>
@@ -1187,7 +1227,7 @@ export default function JastipersList() {
                 <stat.icon className={cn("w-5 h-5", stat.color)} />
               </div>
               <div className="min-w-0">
-                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider leading-tight">
+                <p className="text-[11px] sm:text-[10px] font-bold text-gray-500 uppercase tracking-wider leading-tight">
                   {stat.label}
                 </p>
                 <p
@@ -1200,7 +1240,7 @@ export default function JastipersList() {
                   {stat.value}
                 </p>
                 {stat.note && (
-                  <p className="text-[10px] font-semibold text-gray-500 leading-tight mt-1 truncate" title={stat.note}>
+                  <p className="text-[11px] sm:text-[10px] font-semibold text-gray-500 leading-tight mt-1 truncate" title={stat.note}>
                     {stat.note}
                   </p>
                 )}
