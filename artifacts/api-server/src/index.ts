@@ -22,6 +22,7 @@ if (Number.isNaN(port) || port <= 0) {
 
 const sslKey = process.env.SSL_KEY;
 const sslCert = process.env.SSL_CERT;
+const host = process.env.HOST;
 
 if (sslKey && sslCert && existsSync(resolve(sslKey)) && existsSync(resolve(sslCert))) {
   // HTTPS only
@@ -29,13 +30,18 @@ if (sslKey && sslCert && existsSync(resolve(sslKey)) && existsSync(resolve(sslCe
     key: readFileSync(resolve(sslKey)),
     cert: readFileSync(resolve(sslCert)),
   }, app);
-  httpsServer.listen(port, (err) => {
+  const onHttpsListening = (err?: Error) => {
     if (err) {
       logger.error({ err }, "Error listening on port (HTTPS)");
       process.exit(1);
     }
-    logger.info({ port, protocol: "https" }, "Server listening");
-  });
+    logger.info({ port, host: host ?? "0.0.0.0", protocol: "https" }, "Server listening");
+  };
+  if (host) {
+    httpsServer.listen(port, host, onHttpsListening);
+  } else {
+    httpsServer.listen(port, onHttpsListening);
+  }
   // Also listen on HTTP for bot compatibility
   const httpPort = port + 1;
   createHttpServer(app).listen(httpPort, (err) => {
@@ -46,11 +52,16 @@ if (sslKey && sslCert && existsSync(resolve(sslKey)) && existsSync(resolve(sslCe
     }
   });
 } else {
-  app.listen(port, (err) => {
+  const onListening = (err?: Error) => {
     if (err) {
       logger.error({ err }, "Error listening on port");
       process.exit(1);
     }
-    logger.info({ port, protocol: "http" }, "Server listening");
-  });
+    logger.info({ port, host: host ?? "0.0.0.0", protocol: "http" }, "Server listening");
+  };
+  if (host) {
+    app.listen(port, host, onListening);
+  } else {
+    app.listen(port, onListening);
+  }
 }
