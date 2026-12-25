@@ -89,7 +89,9 @@ jobs:
         if: steps.cfg.outputs.ready == 'true'
         with:
           name: app-bundle
-          path: .
+          # Pakai folder "artifacts" supaya struktur hasil unpack sama dengan
+          # repo: artifacts/api-server/dist + artifacts/jastiper-calendar/dist/public
+          path: artifacts
 
       - uses: actions/setup-python@v5
         if: steps.cfg.outputs.ready == 'true'
