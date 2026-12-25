@@ -41,6 +41,13 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -113,6 +120,216 @@ const formatPercent = (value: number) =>
   `${value.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
 
 const isDone = (b: { status?: string | null }) => b.status === "selesai" || b.status === "tutup";
+
+/** Kolom tabel rincian. */
+type DetailColumn = { key: string; label: string };
+
+/** Satu baris rincian: sumber angka (jastiper / batch) + nilai per kolom. */
+type DetailRow = {
+  key: string;
+  primary: string;
+  /** Nama orang yang perlu disamarkan saat mode sensor aktif. */
+  owner?: string;
+  secondary?: string;
+  badge?: string;
+  href?: string;
+  values: Record<string, string>;
+  /** Nilai angka mentah per kolom, dipakai untuk pengurutan. */
+  sort: Record<string, number>;
+};
+
+type DetailData = {
+  title: string;
+  description: string;
+  columns: DetailColumn[];
+  rows: DetailRow[];
+  total?: Record<string, string>;
+};
+
+/**
+ * Popup rincian: menampilkan dari mana sebuah angka pada kartu statistik berasal.
+ */
+function StatDetailDialog({
+  data,
+  onClose,
+  mask,
+  maskName,
+}: {
+  data: DetailData | null;
+  onClose: () => void;
+  mask: (value: string) => string;
+  maskName?: (value: string) => string;
+}) {
+  const [sortKey, setSortKey] = useState<string | null>(null);
+  const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
+  const titleRef = React.useRef<HTMLHeadingElement>(null);
+
+  // Ganti kartu → urutanku kembali ke urutan bawaan.
+  React.useEffect(() => {
+    setSortKey(null);
+    setSortDir("desc");
+  }, [data?.title]);
+
+  const rows = useMemo(() => {
+    if (!data) return [];
+    if (!sortKey) return data.rows;
+    const dir = sortDir === "desc" ? -1 : 1;
+    return [...data.rows].sort((a, b) => {
+      const av = a.sort?.[sortKey] ?? 0;
+      const bv = b.sort?.[sortKey] ?? 0;
+      if (av !== bv) return (av - bv) * dir;
+      return a.primary.localeCompare(b.primary);
+    });
+  }, [data, sortKey, sortDir]);
+
+  if (!data) return null;
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSortKey(key);
+      setSortDir("desc");
+    }
+  };
+
+  const gridStyle = {
+    gridTemplateColumns: `minmax(0,2.2fr) repeat(${data.columns.length}, minmax(0,1fr))`,
+  };
+
+  return (
+    <Dialog open={!!data} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent
+        className="rounded-2xl p-0 max-w-4xl max-h-[88vh] overflow-hidden border-none shadow-2xl bg-white"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          titleRef.current?.focus();
+        }}
+      >
+        <DialogHeader className="px-6 pt-6 pb-4 border-b border-gray-100">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="text-base font-extrabold text-slate-950 uppercase tracking-tight outline-none"
+          >
+            {data.title}
+          </DialogTitle>
+          <DialogDescription className="text-xs font-semibold text-gray-500">
+            {data.description}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="overflow-y-auto max-h-[68vh] px-4 sm:px-6 py-4">
+          {rows.length === 0 ? (
+            <p className="text-center text-sm font-bold text-gray-500 py-10">
+              Tidak ada data untuk rincian ini
+            </p>
+          ) : (
+            <div className="min-w-[540px]">
+              {/* Header */}
+              <div
+                className="grid gap-3 px-3 pb-2 border-b border-gray-100 text-[10px] font-bold text-gray-500 uppercase tracking-widest"
+                style={gridStyle}
+              >
+                <span>Sumber</span>
+                {data.columns.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => toggleSort(c.key)}
+                    className={cn(
+                      "inline-flex w-fit ml-auto text-right uppercase tracking-widest hover:text-blue-600 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-200 rounded-sm",
+                      sortKey === c.key && "text-blue-600",
+                    )}
+                    title={`Urutkan ${c.label}`}
+                  >
+                    {c.label}
+                    {sortKey === c.key ? (sortDir === "desc" ? " ↓" : " ↑") : ""}
+                  </button>
+                ))}
+              </div>
+
+              {/* Rows */}
+              <div className="divide-y divide-gray-50">
+                {rows.map((row) => {
+                  const body = (
+                    <div className="grid gap-3 px-3 py-2.5 hover:bg-gray-50/80 transition-colors items-center" style={gridStyle}>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-extrabold text-slate-950 truncate" title={row.primary}>
+                          {row.owner === row.primary && maskName ? maskName(row.primary) : row.primary}
+                          {row.badge && (
+                            <span className="ml-2 text-[9px] font-bold uppercase tracking-widest text-gray-400">
+                              {row.badge}
+                            </span>
+                          )}
+                        </p>
+                        {(row.secondary || (row.owner && row.owner !== row.primary)) && (
+                          <p
+                            className="text-[10px] font-semibold text-gray-500 truncate"
+                            title={row.owner && row.owner !== row.primary ? `${row.owner} · ${row.secondary ?? ""}` : row.secondary}
+                          >
+                            {row.owner && row.owner !== row.primary
+                              ? `${maskName ? maskName(row.owner) : row.owner}${row.secondary ? ` · ${row.secondary}` : ""}`
+                              : row.secondary}
+                          </p>
+                        )}
+                      </div>
+                      {data.columns.map((c) => {
+                        const raw = row.values[c.key] ?? "-";
+                        const isMoney = raw.startsWith("Rp") || raw.startsWith("-Rp") || raw.startsWith("+Rp");
+                        const tone = raw.startsWith("-") || raw.startsWith("−") ? "text-red-600" : "";
+                        return (
+                          <p
+                            key={c.key}
+                            className={cn(
+                              "text-[13px] font-bold tabular-nums text-right truncate",
+                              isMoney ? "text-slate-800" : "text-slate-700",
+                              tone,
+                            )}
+                            title={raw}
+                          >
+                            {isMoney ? mask(raw) : raw}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  );
+
+                  return row.href ? (
+                    <a key={row.key} href={row.href} className="block">
+                      {body}
+                    </a>
+                  ) : (
+                    <div key={row.key}>{body}</div>
+                  );
+                })}
+              </div>
+
+              {/* Total */}
+              {data.total && (
+                <div
+                  className="grid gap-3 px-3 pt-3 mt-2 border-t-2 border-gray-200 text-[13px] font-extrabold text-slate-950"
+                  style={gridStyle}
+                >
+                  <span>Total</span>
+                  {data.columns.map((c) => {
+                    const raw = data.total?.[c.key] ?? "-";
+                    const isMoney = raw.startsWith("Rp") || raw.startsWith("-Rp") || raw.startsWith("+Rp");
+                    return (
+                      <span key={c.key} className="text-right tabular-nums">
+                        {isMoney ? mask(raw) : raw}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 /** Negara yang dipakai batch-batch satu jastiper (urut, tanpa duplikat). */
 const countriesOf = (batches: SummaryBatch[]): string[] => {
@@ -400,6 +617,8 @@ export default function JastipersList() {
   const [country, setCountry] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSensorMode, setIsSensorMode] = useState(false);
+  /** Label kartu statistik yang sedang dibuka rinciannya. */
+  const [detailKey, setDetailKey] = useState<string | null>(null);
 
   const { toast } = useToast();
   const { data, isLoading } = useJastiperSummaries();
@@ -553,6 +772,267 @@ export default function JastipersList() {
   const totalMargin = modalTotal > 0 ? (profitTotal / modalTotal) * 100 : null;
   const profitPerPaxTotal = paxTotal > 0 ? profitTotal / paxTotal : null;
 
+  /**
+   * Rincian asal angka tiap kartu statistik: daftar jastiper/batch yang
+   * menyusun angka tersebut, supaya bisa ditelusuri.
+   */
+  const detailData = useMemo<Record<string, DetailData>>(() => {
+    const out: Record<string, DetailData> = {};
+    const money = (v: number) => formatCurrency(v);
+    const percent = (v: number, base: number) =>
+      base > 0 ? formatPercent((v / base) * 100) : "-";
+
+    /** Baris per batch (dipakai kartu profit & batch). */
+    const batchRows = (
+      pick: (b: SummaryBatch) => boolean,
+      cols: { key: string; label: string }[],
+    ): { rows: DetailRow[]; total: Record<string, string> } => {
+      const rows: DetailRow[] = [];
+      const total: Record<string, string> = {};
+      for (const s of scoped) {
+        for (const b of s.batches) {
+          if (!pick(b)) continue;
+          const f = b.finance;
+          if (!f) continue;
+          const code = b.batchCode?.trim() || b.batchName?.trim() || "Batch";
+          const quota = b.totalUnit || 0;
+          const filled = f.totalUnits || 0;
+          const values: Record<string, string> = {
+            unit: quota > filled ? `${filled}/${quota}` : String(filled),
+            pax: String(b.pax || 1),
+            modal: money(f.totalModal || 0),
+            kurang: money(f.totalKekurangan || 0),
+            profit: `${(f.profit || 0) > 0 ? "+" : ""}${money(f.profit || 0)}`,
+            persen: percent(f.profit || 0, f.totalModal || 0),
+          };
+          const sort: Record<string, number> = {
+            unit: filled,
+            pax: b.pax || 1,
+            modal: f.totalModal || 0,
+            kurang: f.totalKekurangan || 0,
+            profit: f.profit || 0,
+            persen: f.totalModal > 0 ? (f.profit || 0) / f.totalModal : 0,
+          };
+          rows.push({
+            key: `${s.profile.id}-${b.id}`,
+            primary: code,
+            owner: s.profile.name,
+            secondary: [b.batchName, b.country].filter(Boolean).join(" · "),
+            badge: b.status || undefined,
+            href: `/batch/${batchSeq(b.batchCode)}`,
+            values,
+            sort,
+          });
+        }
+      }
+      const sum = (fn: (r: DetailRow) => number) => rows.reduce((acc, r) => acc + fn(r), 0);
+      for (const c of cols) {
+        if (c.key === "unit") total[c.key] = String(sum((r) => r.sort.unit));
+        else if (c.key === "pax") total[c.key] = String(sum((r) => r.sort.pax));
+        else if (c.key === "modal") total[c.key] = money(sum((r) => r.sort.modal));
+        else if (c.key === "kurang") total[c.key] = money(sum((r) => r.sort.kurang));
+        else if (c.key === "profit")
+          total[c.key] = `${sum((r) => r.sort.profit) > 0 ? "+" : ""}${money(sum((r) => r.sort.profit))}`;
+        else if (c.key === "persen")
+          total[c.key] = percent(sum((r) => r.sort.profit), sum((r) => r.sort.modal));
+      }
+      return { rows, total };
+    };
+
+    /** Baris per jastiper (dipakai kartu modal, unit, pax, profit total). */
+    const profileRows = (
+      cols: { key: string; label: string }[],
+    ): { rows: DetailRow[]; total: Record<string, string> } => {
+      const rows: DetailRow[] = scoped.map((s) => {
+        const quota = s.batches.reduce((a, b) => a + (b.totalUnit || 0), 0);
+        const filled = s.stats.totalUnits || 0;
+        const firstBatch = s.batches[0];
+        const values: Record<string, string> = {
+          batch: String(s.batches.length),
+          unit: quota > filled ? `${filled}/${quota}` : String(filled),
+          pax: String(s.stats.totalPax || 0),
+          modal: money(s.stats.totalModal || 0),
+          kurang: money(s.stats.totalKekurangan || 0),
+          profit: `${(s.stats.totalProfit || 0) > 0 ? "+" : ""}${money(s.stats.totalProfit || 0)}`,
+          persen: percent(s.stats.totalProfit || 0, s.stats.totalModal || 0),
+        };
+        const sort: Record<string, number> = {
+          batch: s.batches.length,
+          unit: filled,
+          pax: s.stats.totalPax || 0,
+          modal: s.stats.totalModal || 0,
+          kurang: s.stats.totalKekurangan || 0,
+          profit: s.stats.totalProfit || 0,
+          persen:
+            s.stats.totalModal > 0 ? (s.stats.totalProfit || 0) / s.stats.totalModal : 0,
+        };
+        return {
+          key: `p${s.profile.id}`,
+          primary: s.profile.name,
+          owner: s.profile.name,
+          secondary: `${s.batches.length} batch`,
+          // Officer tidak punya halaman detail jastiper, arahkan ke batch pertama.
+          href: isOfficer
+            ? firstBatch
+              ? `/batch/${batchSeq(firstBatch.batchCode)}`
+              : undefined
+            : `/jastiper/${s.profile.id}`,
+          values,
+          sort,
+        };
+      });
+      const sum = (fn: (r: DetailRow) => number) => rows.reduce((acc, r) => acc + fn(r), 0);
+      const total: Record<string, string> = {};
+      for (const c of cols) {
+        if (c.key === "batch") total[c.key] = String(sum((r) => r.sort.batch));
+        else if (c.key === "unit") total[c.key] = String(sum((r) => r.sort.unit));
+        else if (c.key === "pax") total[c.key] = String(sum((r) => r.sort.pax));
+        else if (c.key === "modal") total[c.key] = money(sum((r) => r.sort.modal));
+        else if (c.key === "kurang") total[c.key] = money(sum((r) => r.sort.kurang));
+        else if (c.key === "profit")
+          total[c.key] = `${sum((r) => r.sort.profit) > 0 ? "+" : ""}${money(sum((r) => r.sort.profit))}`;
+        else if (c.key === "persen")
+          total[c.key] = percent(sum((r) => r.sort.profit), sum((r) => r.sort.modal));
+      }
+      return { rows, total };
+    };
+
+    /** Label kolom rincian, dipakai bersama oleh sisi batch & sisi jastiper. */
+    const COLUMN_LABELS: Record<string, string> = {
+      batch: "Batch",
+      unit: "Unit",
+      pax: "Pax",
+      modal: "Modal",
+      kurang: "Kurang",
+      profit: "Profit",
+      persen: "% Modal",
+    };
+    const colsOf = (keys: string[]): DetailColumn[] =>
+      keys.map((k) => ({ key: k, label: COLUMN_LABELS[k] ?? k }));
+
+    // --- Total Jastiper ---
+    {
+      const { rows, total } = profileRows(colsOf(["batch", "unit", "pax"]));
+      out["Total Jastiper"] = {
+        title: "Total Jastiper",
+        description: `${rows.length} jastiper punya batch pada filter yang aktif`,
+        columns: colsOf(["batch", "unit", "pax"]),
+        rows,
+        total,
+      };
+    }
+    // --- Batch Aktif ---
+    {
+      const cols = colsOf(["unit", "pax"]);
+      const { rows, total } = batchRows((b) => !isDone(b), cols);
+      out["Batch Aktif"] = {
+        title: "Batch Aktif",
+        description: `${rows.length} batch belum selesai (status selain selesai/tutup)`,
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Batch Selesai ---
+    {
+      const cols = colsOf(["unit", "pax"]);
+      const { rows, total } = batchRows((b) => isDone(b), cols);
+      out["Batch Selesai"] = {
+        title: "Batch Selesai",
+        description: `${rows.length} batch berstatus selesai atau tutup`,
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Batch ---
+    {
+      const cols = colsOf(["unit", "pax"]);
+      const { rows, total } = batchRows(() => true, cols);
+      out["Total Batch"] = {
+        title: "Total Batch",
+        description: `${rows.length} batch pada filter yang aktif`,
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Pax ---
+    {
+      const cols = colsOf(["batch", "pax"]);
+      const { rows, total } = profileRows(cols);
+      out["Total Pax"] = {
+        title: "Total Pax",
+        description: "Jumlah orang yang membawa unit, per jastiper",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Unit ---
+    {
+      const cols = colsOf(["batch", "unit"]);
+      const { rows, total } = profileRows(cols);
+      out["Total Unit"] = {
+        title: "Total Unit",
+        description: "Unit nyata yang sudah dibeli, per jastiper (kuota di kurung)",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Modal ---
+    {
+      const cols = colsOf(["batch", "modal", "kurang"]);
+      const { rows, total } = profileRows(cols);
+      out["Total Modal"] = {
+        title: "Total Modal",
+        description: "Total modal per jastiper, beserta sisa tagihan",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Profit (Selesai) ---
+    {
+      const cols = colsOf(["modal", "profit", "persen"]);
+      const { rows, total } = batchRows((b) => isDone(b), cols);
+      out["Total Profit (Selesai)"] = {
+        title: "Total Profit (Selesai)",
+        description: "Profit tiap batch yang sudah selesai",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Profit (Ongoing) ---
+    {
+      const cols = colsOf(["modal", "profit", "persen"]);
+      const { rows, total } = batchRows((b) => !isDone(b), cols);
+      out["Total Profit (Ongoing)"] = {
+        title: "Total Profit (Ongoing)",
+        description: "Profit tiap batch yang masih berjalan",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+    // --- Total Profit Keseluruhan ---
+    {
+      const cols = colsOf(["modal", "profit", "persen"]);
+      const { rows, total } = batchRows(() => true, cols);
+      out["Total Profit Keseluruhan"] = {
+        title: "Total Profit Keseluruhan",
+        description: "Profit seluruh batch (selesai + ongoing)",
+        columns: cols,
+        rows,
+        total,
+      };
+    }
+
+    return out;
+  }, [scoped, isOfficer]);
+
   const statCards: {
     label: string;
     value: string;
@@ -562,11 +1042,12 @@ export default function JastipersList() {
     icon: LucideIcon;
     color: string;
     bg: string;
+    detail: DetailData | null;
   }[] = [
-    { label: "Total Jastiper", value: String(totalJastiper), full: String(totalJastiper), money: false, icon: Users, color: "text-blue-600", bg: "bg-blue-50" },
-    { label: "Batch Aktif", value: String(totalOngoing), full: String(totalOngoing), money: false, icon: Plane, color: "text-amber-600", bg: "bg-amber-50" },
-    { label: "Batch Selesai", value: String(totalCompleted), full: String(totalCompleted), money: false, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50" },
-    { label: "Total Batch", value: String(totalBatch), full: String(totalBatch), money: false, icon: Briefcase, color: "text-violet-600", bg: "bg-violet-50" },
+    { label: "Total Jastiper", value: String(totalJastiper), full: String(totalJastiper), money: false, icon: Users, color: "text-blue-600", bg: "bg-blue-50", detail: detailData["Total Jastiper"] },
+    { label: "Batch Aktif", value: String(totalOngoing), full: String(totalOngoing), money: false, icon: Plane, color: "text-amber-600", bg: "bg-amber-50", detail: detailData["Batch Aktif"] },
+    { label: "Batch Selesai", value: String(totalCompleted), full: String(totalCompleted), money: false, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50", detail: detailData["Batch Selesai"] },
+    { label: "Total Batch", value: String(totalBatch), full: String(totalBatch), money: false, icon: Briefcase, color: "text-violet-600", bg: "bg-violet-50", detail: detailData["Total Batch"] },
     {
       label: "Total Pax",
       value: String(totalPax),
@@ -576,6 +1057,7 @@ export default function JastipersList() {
       icon: UserRound,
       color: "text-cyan-600",
       bg: "bg-cyan-50",
+      detail: detailData["Total Pax"],
     },
     {
       label: "Total Unit",
@@ -586,8 +1068,9 @@ export default function JastipersList() {
       icon: Package,
       color: "text-sky-600",
       bg: "bg-sky-50",
+      detail: detailData["Total Unit"],
     },
-    { label: "Total Modal", value: formatCompactCurrency(totalModal), full: formatCurrency(totalModal), money: true, icon: Wallet, color: "text-slate-700", bg: "bg-slate-100" },
+    { label: "Total Modal", value: formatCompactCurrency(totalModal), full: formatCurrency(totalModal), money: true, icon: Wallet, color: "text-slate-700", bg: "bg-slate-100", detail: detailData["Total Modal"] },
     {
       label: "Total Profit (Selesai)",
       value: formatCompactCurrency(profitSplit.profitSelesai),
@@ -605,6 +1088,7 @@ export default function JastipersList() {
       icon: CheckCircle2,
       color: profitSplit.profitSelesai > 0 ? "text-emerald-700" : "text-red-600",
       bg: "bg-emerald-50",
+      detail: detailData["Total Profit (Selesai)"],
     },
     {
       label: "Total Profit (Ongoing)",
@@ -623,6 +1107,7 @@ export default function JastipersList() {
       icon: TrendingUp,
       color: profitSplit.profitOngoing > 0 ? "text-amber-600" : "text-red-600",
       bg: "bg-amber-50",
+      detail: detailData["Total Profit (Ongoing)"],
     },
     {
       label: "Total Profit Keseluruhan",
@@ -641,6 +1126,7 @@ export default function JastipersList() {
       icon: CircleDollarSign,
       color: profitTotal > 0 ? "text-indigo-600" : "text-red-600",
       bg: "bg-indigo-50",
+      detail: detailData["Total Profit Keseluruhan"],
     },
   ];
 
@@ -680,7 +1166,22 @@ export default function JastipersList() {
       {/* Stats Row */}
       <div className={cn("grid gap-3 sm:gap-4", isOfficer ? "grid-cols-2 md:grid-cols-3 lg:grid-cols-6" : "grid-cols-2 md:grid-cols-3 lg:grid-cols-5")}>
         {statCards.filter((stat) => !isOfficer || !stat.money).map((stat) => (
-          <Card key={stat.label} className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
+          <Card
+            key={stat.label}
+            className={cn(
+              "border-none shadow-sm bg-white rounded-2xl overflow-hidden transition-all",
+              stat.detail && "cursor-pointer hover:shadow-md hover:-translate-y-0.5"
+            )}
+            onClick={() => stat.detail && setDetailKey(stat.label)}
+            role={stat.detail ? "button" : undefined}
+            tabIndex={stat.detail ? 0 : undefined}
+            onKeyDown={(e) => {
+              if (stat.detail && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                setDetailKey(stat.label);
+              }
+            }}
+          >
             <CardContent className="p-3.5 sm:p-4 flex items-center gap-2.5 sm:gap-3">
               <div className={cn("w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0", stat.bg)}>
                 <stat.icon className={cn("w-5 h-5", stat.color)} />
@@ -833,6 +1334,17 @@ export default function JastipersList() {
       )}
 
       <JastiperProfileFormDialog open={isAddOpen} onOpenChange={setIsAddOpen} />
+
+      <StatDetailDialog
+        data={detailKey ? detailData[detailKey] ?? null : null}
+        onClose={() => setDetailKey(null)}
+        mask={(value) => (isSensorMode ? "Rp ***" : value)}
+        maskName={
+          isSensorMode
+            ? (name) => name.charAt(0) + "*".repeat(Math.max(0, name.length - 1)).substring(0, 5)
+            : undefined
+        }
+      />
     </div>
   );
 }
