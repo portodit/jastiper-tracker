@@ -362,7 +362,7 @@ export interface BatchFinance {
 
 export interface JastiperSummary {
   profile: JastiperProfile;
-  batches: (JastiperBatch & { finance: BatchFinance; pax: number })[];
+  batches: (JastiperBatch & { finance: BatchFinance; pax: number; costs?: CostItem[] })[];
   salesUnitIds: number[];
   stats: {
     totalBatches: number;

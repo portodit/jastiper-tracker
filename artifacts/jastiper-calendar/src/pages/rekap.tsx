@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useJastiperSummaries } from "@/hooks/use-api";
+import { computeUnitModal } from "@/lib/unit-modal";
 import { cn, batchSeq } from "@/lib/utils";
 
 type SortCol = "model" | "jastiper" | "arrival";
@@ -56,6 +57,7 @@ interface FlatUnit {
   region: string;
   imei: string;
   purchasePrice: number;
+  totalModal: number | null;
   batchId: number;
   batchName: string;
   batchCode: string;
@@ -64,6 +66,14 @@ interface FlatUnit {
   jastiperName: string;
   sold: boolean;
   estimatedArrival: Date;
+}
+
+function formatCurrency(amount: number): string {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+  }).format(amount);
 }
 
 export default function RekapPage() {
@@ -80,6 +90,16 @@ export default function RekapPage() {
   const allUnits = useMemo<FlatUnit[]>(() => {
     if (!data?.summaries) return [];
     const units: FlatUnit[] = [];
+    // Modal per unit mengikuti aturan alokasi biaya bersama yang sama dengan
+    // tab "Modal Unit" (ongkir, pajak, fee, servis, dus dibagi ke tiap unit).
+    const modalByUnitId = new Map<number, number>();
+    data.summaries.forEach((summary) => {
+      summary.batches.forEach((batch: any) => {
+        const costs = batch.costs || [];
+        if (costs.length === 0) return;
+        computeUnitModal(costs).forEach((m) => modalByUnitId.set(m.costId, m.totalModal));
+      });
+    });
     data.summaries.forEach((summary) => {
       const soldIds = new Set(summary.salesUnitIds || []);
       summary.batches.forEach((batch: any) => {
@@ -98,6 +118,7 @@ export default function RekapPage() {
             region: unit.region || "",
             imei: unit.imei || "",
             purchasePrice: Number(unit.purchasePrice || unit.amount || 0),
+            totalModal: modalByUnitId.get(unit.id) ?? null,
             batchId: batch.id,
             batchName: batch.batchName || batch.batchCode || "",
             batchCode: batch.batchCode || ``,
@@ -155,6 +176,12 @@ export default function RekapPage() {
     });
     return filtered;
   }, [allUnits, search, sortBy, sortDir, batchFilter]);
+
+  // Total modal unit yang sedang ditampilkan (unit tanpa data biaya diabaikan).
+  const totalModalTerfilter = useMemo(
+    () => displayUnits.reduce((s, u) => s + (u.totalModal ?? 0), 0),
+    [displayUnits]
+  );
 
   // Copywriting
   const copywritingText = useMemo(() => {
@@ -362,13 +389,14 @@ export default function RekapPage() {
                         <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Sumber</th>
                         <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Batch</th>
                         <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Estimasi Tiba</th>
+                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Total Modal</th>
                         <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 bg-white">
                       {displayUnits.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-6 py-12 text-center">
+                          <td colSpan={7} className="px-6 py-12 text-center">
                             <Package className="w-12 h-12 text-gray-200 mx-auto mb-3" />
                             <p className="text-base font-bold text-gray-500">Tidak ada data unit</p>
                           </td>
@@ -408,6 +436,15 @@ export default function RekapPage() {
                               </p>
                             </td>
                             <td className="px-6 py-5 text-right">
+                              {item.totalModal != null ? (
+                                <p className="text-sm font-bold text-gray-900 tabular-nums whitespace-nowrap">
+                                  {formatCurrency(item.totalModal)}
+                                </p>
+                              ) : (
+                                <p className="text-sm font-medium text-gray-400 italic">Tanpa data</p>
+                              )}
+                            </td>
+                            <td className="px-6 py-5 text-right">
                               {item.sold ? (
                                 <Badge className="bg-amber-100 text-amber-700 border-none text-xs font-bold">
                                   <ShoppingBag className="w-3 h-3 mr-1" /> Terjual
@@ -431,6 +468,11 @@ export default function RekapPage() {
                         <tr className="bg-gray-100 border-t border-gray-200">
                           <td colSpan={5} className="px-6 py-5 text-sm font-semibold text-gray-900 uppercase">
                             {BATCH_FILTER_LABEL[batchFilter]}
+                          </td>
+                          <td className="px-6 py-5 text-right">
+                            <span className="text-xl font-semibold text-gray-900 tabular-nums">
+                              {formatCurrency(totalModalTerfilter)}
+                            </span>
                           </td>
                           <td className="px-6 py-5 text-right">
                             <span className="text-xl font-semibold text-primary">{displayUnits.length} UNIT</span>

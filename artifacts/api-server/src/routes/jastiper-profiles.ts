@@ -152,6 +152,9 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
           ...b,
           pax,
           units: batchUnitItems,
+          // Semua item biaya batch (ongkir, pajak, fee, dus, servis) supaya
+          // client bisa menghitung modal per unit tanpa fetch detail batch.
+          costs: batchCosts,
           finance: {
             totalUnits,
             soldUnits,
@@ -225,7 +228,12 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
       res.json({
         summaries: summaries.map((s) => ({
           ...s,
-          batches: (s.batches || []).map((b) => ({ ...b, finance: stripMoney(b.finance) })),
+          batches: (s.batches || []).map((b) => ({
+            ...b,
+            // Officer tidak boleh melihat rincian biaya batch.
+            costs: [],
+            finance: stripMoney(b.finance),
+          })),
           stats: stripMoney(s.stats),
         })),
       });
