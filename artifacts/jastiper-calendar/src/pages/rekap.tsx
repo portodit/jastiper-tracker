@@ -272,7 +272,7 @@ export default function RekapPage() {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
         <div>
-          <h1 className="text-display text-ink flex items-center gap-4">
+          <h1 className="text-2xl sm:text-display text-ink flex items-center gap-4">
             Rekap Unit
           </h1>
           <p className="text-body text-gray-500 mt-2">
@@ -353,14 +353,14 @@ export default function RekapPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex items-center gap-2 shrink-0 text-xs font-bold text-gray-600">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs font-bold text-gray-600">
                 <span className="uppercase">Urut:</span>
                 {(["arrival", "model", "jastiper"] as SortCol[]).map((col) => (
                   <button
                     key={col}
                     onClick={() => toggleSort(col)}
                     className={cn(
-                      "px-4 py-2 rounded-lg border transition-all flex items-center",
+                      "px-4 py-2 min-h-10 rounded-lg border transition-all flex items-center",
                       sortBy === col ? "bg-gray-900 text-white border-gray-900" : "bg-white border-gray-200 text-gray-700 hover:bg-gray-100"
                     )}
                   >
@@ -381,16 +381,16 @@ export default function RekapPage() {
             <Card className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left">
+                  <table className="w-full text-left min-w-[720px]">
                     <thead>
                       <tr className="bg-gray-100 border-b border-gray-200">
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider w-12">No</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Model iPhone</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Sumber</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Batch</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Estimasi Tiba</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Total Modal</th>
-                        <th className="px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Status</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider w-12">No</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Model iPhone</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Sumber</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Batch</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider">Estimasi Tiba</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Total Modal</th>
+                        <th className="px-3 sm:px-6 py-4 text-xs font-bold text-gray-600 uppercase tracking-wider text-right">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 bg-white">
@@ -404,8 +404,8 @@ export default function RekapPage() {
                       ) : (
                         displayUnits.map((item, i) => (
                           <tr key={item.id} className="hover:bg-gray-50 transition-all">
-                            <td className="px-6 py-5 text-sm font-semibold text-gray-600 w-12">{i + 1}</td>
-                            <td className="px-6 py-5">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5 text-sm font-semibold text-gray-600 w-12">{i + 1}</td>
+                            <td className="px-3 sm:px-6 py-4 sm:py-5">
                               <p className="text-sm font-semibold text-gray-900 uppercase tracking-tight">
                                 {item.model}
                                 {item.color && <span className="text-gray-500 font-medium ml-1">{item.color}</span>}
@@ -418,24 +418,24 @@ export default function RekapPage() {
                                 <p className="text-xs font-medium text-gray-400 mt-1 italic">Tanpa IMEI</p>
                               )}
                             </td>
-                            <td className="px-6 py-5">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5">
                               <Badge className="bg-blue-50 text-blue-700 border-none text-xs font-bold">
                                 {item.jastiperName}
                               </Badge>
                             </td>
-                            <td className="px-6 py-5">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5">
                               {item.batchCode ? (
-                                <Link to={`/batch/${batchSeq(item.batchCode)}`} className="text-xs font-semibold text-primary hover:underline">{item.batchName}</Link>
+                                <Link to={`/batch/${batchSeq(item.batchCode)}`} className="inline-block py-2 text-xs font-semibold text-primary hover:underline">{item.batchName}</Link>
                               ) : (
                                 <span className="text-xs font-semibold text-gray-700">{item.batchName}</span>
                               )}
                             </td>
-                            <td className="px-6 py-5">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5">
                               <p className="text-sm font-semibold text-gray-700">
                                 {format(item.estimatedArrival, "dd MMM yyyy", { locale: localeId })}
                               </p>
                             </td>
-                            <td className="px-6 py-5 text-right">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5 text-right">
                               {item.totalModal != null ? (
                                 <p className="text-sm font-bold text-gray-900 tabular-nums whitespace-nowrap">
                                   {formatCurrency(item.totalModal)}
@@ -444,7 +444,7 @@ export default function RekapPage() {
                                 <p className="text-sm font-medium text-gray-400 italic">Tanpa data</p>
                               )}
                             </td>
-                            <td className="px-6 py-5 text-right">
+                            <td className="px-3 sm:px-6 py-4 sm:py-5 text-right">
                               {item.sold ? (
                                 <Badge className="bg-amber-100 text-amber-700 border-none text-xs font-bold">
                                   <ShoppingBag className="w-3 h-3 mr-1" /> Terjual
@@ -466,15 +466,15 @@ export default function RekapPage() {
                     {displayUnits.length > 0 && (
                       <tfoot>
                         <tr className="bg-gray-100 border-t border-gray-200">
-                          <td colSpan={5} className="px-6 py-5 text-sm font-semibold text-gray-900 uppercase">
+                          <td colSpan={5} className="px-3 sm:px-6 py-4 sm:py-5 text-sm font-semibold text-gray-900 uppercase">
                             {BATCH_FILTER_LABEL[batchFilter]}
                           </td>
-                          <td className="px-6 py-5 text-right">
+                          <td className="px-3 sm:px-6 py-4 sm:py-5 text-right">
                             <span className="text-xl font-semibold text-gray-900 tabular-nums">
                               {formatCurrency(totalModalTerfilter)}
                             </span>
                           </td>
-                          <td className="px-6 py-5 text-right">
+                          <td className="px-3 sm:px-6 py-4 sm:py-5 text-right">
                             <span className="text-xl font-semibold text-primary">{displayUnits.length} UNIT</span>
                             {batchFilter !== "all" && (
                               <span className="text-xs font-semibold text-gray-500 ml-2">dari {allUnits.length}</span>
@@ -497,7 +497,7 @@ export default function RekapPage() {
           <CardContent className="p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-title text-ink">Tool Copywriting</h2>
+                <h2 className="text-xl sm:text-title text-ink">Tool Copywriting</h2>
                 <p className="text-body text-gray-500 mt-1">
                   Generate jadwal kedatangan unit untuk di-share ke publik
                 </p>

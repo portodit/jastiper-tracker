@@ -500,7 +500,7 @@ export default function Home() {
           <p className="text-label font-semibold uppercase tracking-widest text-gray-500 mb-0.5">
             {format(monthDate, "MMMM yyyy", { locale: localeId })}
           </p>
-          <h1 className="text-title text-ink">Kalender Jastiper</h1>
+          <h1 className="text-xl sm:text-title text-ink">Kalender Jastiper</h1>
         </div>
 
         {!isStatsLoading && stats && (

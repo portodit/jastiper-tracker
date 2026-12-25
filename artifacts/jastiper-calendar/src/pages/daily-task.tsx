@@ -90,7 +90,7 @@ export default function DailyTaskCalendarPage() {
   return (
     <div className="space-y-5">
       <header>
-        <h1 className="text-display text-ink font-extrabold">Daily Task</h1>
+        <h1 className="text-2xl sm:text-display text-ink font-extrabold">Daily Task</h1>
         <p className="text-body font-semibold text-gray-600 mt-1">
           Kalender task harian. Pilih tanggal untuk mengerjakan dan melihat rekap hari itu.
         </p>
@@ -106,7 +106,7 @@ export default function DailyTaskCalendarPage() {
           <ChevronLeft className="w-4 h-4" />
         </button>
         <div className="text-center">
-          <p className="text-title text-ink font-extrabold capitalize">{monthLabel}</p>
+          <p className="text-xl sm:text-title text-ink font-extrabold capitalize">{monthLabel}</p>
           <p className="text-caption font-semibold text-gray-600 mt-0.5">{rangeLabel}</p>
         </div>
         <button
@@ -213,7 +213,7 @@ export default function DailyTaskCalendarPage() {
         <CardContent className="p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-label font-bold uppercase tracking-widest text-[hsl(var(--primary))]">Hari Ini</p>
-            <p className="text-title text-ink font-extrabold mt-1">{fmtDateLong(today)}</p>
+            <p className="text-xl sm:text-title text-ink font-extrabold mt-1">{fmtDateLong(today)}</p>
             <p className="text-caption font-semibold text-gray-600 mt-1">
               {todayTotal === 0
                 ? "Belum ada task untuk hari ini."

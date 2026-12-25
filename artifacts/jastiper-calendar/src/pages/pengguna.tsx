@@ -87,7 +87,7 @@ export default function PenggunaPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-display text-ink">PENGGUNA</h1>
+        <h1 className="text-2xl sm:text-display text-ink">PENGGUNA</h1>
         <p className="text-body text-gray-500 mt-1">
           Role bersifat label untuk penandaan laporan, semua user tetap punya akses menu yang sama.
         </p>
@@ -136,39 +136,41 @@ export default function PenggunaPage() {
           {loading ? (
             <div className="p-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-gray-500" /></div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-gray-50 text-left text-[11px] uppercase tracking-wider text-gray-500">
-                  <th className="px-5 py-3 font-black">Email</th>
-                  <th className="px-5 py-3 font-black">Role</th>
-                  <th className="px-5 py-3 font-black">Dibuat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map(u => (
-                  <tr key={u.id} className="border-t border-gray-100">
-                    <td className="px-5 py-3 font-semibold text-gray-800">{u.email}</td>
-                    <td className="px-5 py-3">
-                      <select
-                        className="h-9 rounded-lg border border-border bg-white px-2 text-xs font-bold uppercase"
-                        value={u.role}
-                        disabled={savingId === u.id}
-                        onChange={e => changeRole(u.id, e.target.value)}
-                      >
-                        <option value="admin">Admin</option>
-                        <option value="officer">Officer</option>
-                      </select>
-                    </td>
-                    <td className="px-5 py-3 text-gray-500 text-xs">
-                      {u.createdAt ? new Date(u.createdAt).toLocaleDateString("id-ID") : "-"}
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[520px]">
+                <thead>
+                  <tr className="bg-gray-50 text-left text-[11px] uppercase tracking-wider text-gray-500">
+                    <th className="px-5 py-3 font-black">Email</th>
+                    <th className="px-5 py-3 font-black">Role</th>
+                    <th className="px-5 py-3 font-black">Dibuat</th>
                   </tr>
-                ))}
-                {users.length === 0 && (
-                  <tr><td colSpan={3} className="px-5 py-8 text-center text-gray-500 text-sm">Belum ada pengguna.</td></tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {users.map(u => (
+                    <tr key={u.id} className="border-t border-gray-100">
+                      <td className="px-5 py-3 font-semibold text-gray-800">{u.email}</td>
+                      <td className="px-5 py-3">
+                        <select
+                          className="h-9 rounded-lg border border-border bg-white px-2 text-xs font-bold uppercase"
+                          value={u.role}
+                          disabled={savingId === u.id}
+                          onChange={e => changeRole(u.id, e.target.value)}
+                        >
+                          <option value="admin">Admin</option>
+                          <option value="officer">Officer</option>
+                        </select>
+                      </td>
+                      <td className="px-5 py-3 text-gray-500 text-xs">
+                        {u.createdAt ? new Date(u.createdAt).toLocaleDateString("id-ID") : "-"}
+                      </td>
+                    </tr>
+                  ))}
+                  {users.length === 0 && (
+                    <tr><td colSpan={3} className="px-5 py-8 text-center text-gray-500 text-sm">Belum ada pengguna.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
         </CardContent>
       </Card>

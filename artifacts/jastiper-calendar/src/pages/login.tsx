@@ -54,7 +54,7 @@ export default function Login({ onLogin }: LoginProps) {
           <div className="w-14 h-14 rounded-2xl bg-primary flex items-center justify-center mb-4 shadow-xl shadow-primary/20">
             <Package className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-title text-ink text-center">TRACKER JASTIPER</h1>
+          <h1 className="text-xl sm:text-title text-ink text-center">TRACKER JASTIPER</h1>
           <p className="text-body text-gray-500 mt-1">Import & Inventory Management</p>
         </div>
 

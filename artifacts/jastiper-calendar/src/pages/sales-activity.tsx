@@ -71,7 +71,7 @@ export default function SalesActivityPage() {
             <Trophy className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="text-title text-ink">PAPAN PERINGKAT SALES FUNNEL</h1>
+            <h1 className="text-xl sm:text-title text-ink">PAPAN PERINGKAT SALES FUNNEL</h1>
             <p className="text-caption text-gray-500">
               Snapshot: {snapshot} &bull; Filter: {filter === "all" ? "Semua Channel" : filter}
             </p>

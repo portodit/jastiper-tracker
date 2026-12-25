@@ -214,7 +214,7 @@ export default function DailyTaskFlowPage() {
           >
             &larr; Kembali ke kalender
           </button>
-          <h1 className="text-display text-ink font-extrabold mt-1">{fmtDateLong(date)}</h1>
+          <h1 className="text-2xl sm:text-display text-ink font-extrabold mt-1">{fmtDateLong(date)}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

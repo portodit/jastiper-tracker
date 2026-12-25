@@ -504,7 +504,7 @@ export default function PenjualanCreatePage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-display text-ink">
+          <h1 className="text-2xl sm:text-display text-ink">
             Invoice Baru
           </h1>
           <p className="text-body text-gray-500 mt-1">

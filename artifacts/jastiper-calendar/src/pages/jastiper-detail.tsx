@@ -115,7 +115,7 @@ export default function JastiperDetail() {
           </div>
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
-              <h1 className="text-display text-ink">{profile.name}</h1>
+              <h1 className="text-2xl sm:text-display text-ink">{profile.name}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-6 mt-4">
               {profile.whatsapp && (
@@ -136,7 +136,7 @@ export default function JastiperDetail() {
       {/* Batches List */}
       <div className="space-y-6">
         <div className="flex items-center justify-between px-2">
-          <h2 className="text-title text-ink flex items-center gap-3">
+          <h2 className="text-xl sm:text-title text-ink flex items-center gap-3">
             <Plane className="w-6 h-6 text-primary" />
             History & Batches
           </h2>

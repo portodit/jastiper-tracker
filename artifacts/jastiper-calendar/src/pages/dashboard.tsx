@@ -452,7 +452,7 @@ function ChatRoom() {
 
         <div className="flex items-center gap-2 relative z-10">
 
-           <Badge className="bg-indigo-400/30 text-white border-none text-[9px] font-black uppercase tracking-tighter">Online</Badge>
+           <Badge className="bg-indigo-400/30 text-white border-none text-[10px] font-black uppercase tracking-tighter">Online</Badge>
 
            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-white hover:bg-white/10" onClick={() => setIsExpanded(false)}><X className="w-4 h-4" /></Button>
 
@@ -498,21 +498,21 @@ function ChatRoom() {
 
               <div className="grid grid-cols-2 gap-4">
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{accumulatedData.name || "-"}</p></div>
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{accumulatedData.name || "-"}</p></div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{accumulatedData.destination || "-"}</p></div>
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{accumulatedData.destination || "-"}</p></div>
 
               </div>
 
               <div className="grid grid-cols-2 gap-4">
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[9px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{accumulatedData.departureDate || "-"}</p></div>
+                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{accumulatedData.departureDate || "-"}</p></div>
 
-                <div className={cn("p-4 rounded-2xl border", !accumulatedData.returnDate ? "bg-orange-50 border-orange-200" : "bg-slate-50")}><p className="text-[9px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{accumulatedData.returnDate || "BELUM ADA DATA"}</p>{!accumulatedData.returnDate && <Badge className="bg-orange-500 text-[8px] font-black uppercase mt-1 border-none">Harap Isi Manual!</Badge>}</div>
+                <div className={cn("p-4 rounded-2xl border", !accumulatedData.returnDate ? "bg-orange-50 border-orange-200" : "bg-slate-50")}><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{accumulatedData.returnDate || "BELUM ADA DATA"}</p>{!accumulatedData.returnDate && <Badge className="bg-orange-500 text-[10px] font-black uppercase mt-1 border-none">Harap Isi Manual!</Badge>}</div>
 
               </div>
 
-              <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10"><p className="text-[9px] font-black text-primary uppercase">Metode & Unit</p><p className="font-black text-black uppercase text-xs mt-1">{accumulatedData.procurementMethod || "-"} | {accumulatedData.unitQuantity || 0} UNIT</p></div>
+              <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10"><p className="text-[10px] font-black text-primary uppercase">Metode & Unit</p><p className="font-black text-black uppercase text-xs mt-1">{accumulatedData.procurementMethod || "-"} | {accumulatedData.unitQuantity || 0} UNIT</p></div>
 
               <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" onClick={() => { setIsConfirmOpen(false); setAccumulatedData({}); setMessages([{ id: "1", role: "bot", content: "Data berhasil dikonfirmasi! Ketik data jastiper baru jika ingin menambah lagi." }]); }}>Proses & Masukkan ke Sistem</Button>
 
@@ -582,9 +582,9 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
 
   return (
 
-    <div onClick={onClick} className={cn("min-h-[100px] p-3 border rounded-xl transition-all cursor-pointer hover:bg-blue-50/50 group relative", isToday(day) ? "bg-blue-50 border-blue-200 ring-1 ring-blue-200" : "bg-white border-slate-200", !isCurrentMonth && "opacity-40", viewMode === "weekly" && "min-h-[120px]", isSelected && "bg-blue-100 border-blue-400 ring-2 ring-blue-300")}>
+    <div onClick={onClick} className={cn("min-h-[62px] sm:min-h-[100px] p-1 sm:p-3 border rounded-lg sm:rounded-xl transition-all cursor-pointer hover:bg-blue-50/50 group relative", isToday(day) ? "bg-blue-50 border-blue-200 ring-1 ring-blue-200" : "bg-white border-slate-200", !isCurrentMonth && "opacity-40", viewMode === "weekly" && "min-h-[120px]", isSelected && "bg-blue-100 border-blue-400 ring-2 ring-blue-300")}>
 
-      <div className={cn("text-base font-black mb-2 flex items-center justify-between", isToday(day) ? "text-blue-600" : "text-black")}>
+      <div className={cn("text-sm sm:text-base font-black mb-1 sm:mb-2 flex items-center justify-between", isToday(day) ? "text-blue-600" : "text-black")}>
 
         <span>{format(day, "d")}</span>
 
@@ -611,7 +611,7 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
           else if (activity.activityType === "transfer_uang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-purple-500 text-white", label: "TfU" };
           else if (activity.activityType === "pelunasan_biaya") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-rose-500 text-white", label: "Lns" };
 
-          return (<div key={idx} className={cn("px-2 py-1 rounded-lg text-[9px] font-semibold border truncate transition-transform active:scale-95", config.color)}>{config.label}: {maskName(activity.profile?.name || "Jastiper")}</div>);
+          return (<div key={idx} className={cn("px-1 sm:px-2 py-1 rounded-lg text-[10px] font-semibold border truncate transition-transform active:scale-95", config.color)}><span className="sm:hidden">{config.label}</span><span className="hidden sm:inline">{config.label}: {maskName(activity.profile?.name || "Jastiper")}</span></div>);
 
         })}
 
@@ -1113,7 +1113,7 @@ export default function Dashboard() {
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
 
-        <div><h1 className="text-display text-ink">DASHBOARD</h1><p className="text-body text-gray-500 mt-2">Sistem Monitoring Jastiper</p></div>
+        <div><h1 className="text-2xl sm:text-display text-ink">DASHBOARD</h1><p className="text-body text-gray-500 mt-2">Sistem Monitoring Jastiper</p></div>
 
         <Button className="rounded-2xl font-black text-sm uppercase tracking-wider h-14 px-10 shadow-lg" onClick={() => setIsBatchFormOpen(true)}><Plus className="w-5 h-5 mr-2" /> Batch Baru</Button>
 
@@ -1163,7 +1163,8 @@ export default function Dashboard() {
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 w-full">
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border shadow-inner w-fit">
               {["monthly", "weekly"].map((v) => (<button key={v} onClick={() => setViewMode(v as any)} className={cn("px-8 py-3 rounded-xl text-sm font-black uppercase tracking-wider transition-all", viewMode === v ? "bg-blue-600 text-white shadow-md" : "text-slate-600 hover:text-slate-800")}>{v === "monthly" ? "Bulanan" : "Mingguan"}</button>))}
             </div>
@@ -1201,15 +1202,15 @@ export default function Dashboard() {
 
           <div className="lg:col-span-7 space-y-5">
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
 
-              <h2 className="text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Calendar className="w-5 h-5" /></div>{viewMode === "monthly" ? "Kalender Bulanan" : "Kalender Mingguan"}</h2>
+              <h2 className="text-xl sm:text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Calendar className="w-5 h-5" /></div>{viewMode === "monthly" ? "Kalender Bulanan" : "Kalender Mingguan"}</h2>
 
               <div className="flex items-center gap-2 relative z-10">
 
                 <Button variant="outline" size="icon" className="h-10 w-10 rounded-xl" onClick={() => setCurrentDate(viewMode === "monthly" ? subMonths(currentDate, 1) : subWeeks(currentDate, 1))}><ChevronLeft className="w-4 h-4" /></Button>
 
-                <div className="bg-slate-50 px-5 py-2 rounded-xl border border-slate-100 min-w-[160px] text-center font-black uppercase tracking-wider text-slate-600">{format(currentDate, "MMMM yyyy", { locale: localeId })}</div>
+                <div className="bg-slate-50 px-3 sm:px-5 py-2 rounded-xl border border-slate-100 min-w-[140px] sm:min-w-[160px] text-center font-black uppercase tracking-wider text-slate-600 text-xs sm:text-sm">{format(currentDate, "MMMM yyyy", { locale: localeId })}</div>
 
                 <Button variant="outline" size="icon" className="h-10 w-10 rounded-xl" onClick={() => setCurrentDate(viewMode === "monthly" ? addMonths(currentDate, 1) : addWeeks(currentDate, 1))}><ChevronRight className="w-4 h-4" /></Button>
 
@@ -1217,13 +1218,13 @@ export default function Dashboard() {
 
             </div>
 
-            <Card className="border-none shadow-soft bg-white rounded-[2.5rem] overflow-hidden ring-1 ring-slate-100"><CardContent className="p-6"><div className="grid grid-cols-7 gap-3">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="text-center text-sm font-black text-black uppercase tracking-widest pb-4">{day}</div>)}{calendarDays.map((day) => <CalendarDay key={day.toISOString()} day={day} activities={getActivitiesForDate(day)} onClick={() => { setSelectedDay(selectedDay && isSameDay(day, selectedDay) ? null : day); }} isCurrentMonth={isSameMonth(day, currentDate)} viewMode={viewMode} selectedDay={selectedDay} maskName={maskName} isActivityDone={isActivityDone} />)}</div></CardContent></Card>
+            <Card className="border-none shadow-soft bg-white rounded-[2.5rem] overflow-hidden ring-1 ring-slate-100"><CardContent className="p-2 sm:p-6"><div className="grid grid-cols-7 gap-1 sm:gap-3">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="text-center text-[10px] sm:text-sm font-black text-black uppercase tracking-widest pb-1 sm:pb-4">{day}</div>)}{calendarDays.map((day) => <CalendarDay key={day.toISOString()} day={day} activities={getActivitiesForDate(day)} onClick={() => { setSelectedDay(selectedDay && isSameDay(day, selectedDay) ? null : day); }} isCurrentMonth={isSameMonth(day, currentDate)} viewMode={viewMode} selectedDay={selectedDay} maskName={maskName} isActivityDone={isActivityDone} />)}</div></CardContent></Card>
 
           </div>
 
           <div className="lg:col-span-5 space-y-5">
 
-            <div className="flex items-center justify-between px-1"><h2 className="text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Clock className="w-5 h-5" /></div>Aktivitas</h2><Badge variant="secondary" className="font-semibold text-label uppercase tracking-wider rounded-xl bg-blue-50 text-blue-600 px-4 py-2">{currentActivities.length} Misi</Badge></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1"><h2 className="text-xl sm:text-title flex items-center gap-3 text-ink"><div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-lg"><Clock className="w-5 h-5" /></div>Aktivitas</h2><Badge variant="secondary" className="font-semibold text-label uppercase tracking-wider rounded-xl bg-blue-50 text-blue-600 px-4 py-2">{currentActivities.length} Misi</Badge></div>
 
             <div className="bg-slate-50 px-4 py-2 rounded-xl border border-slate-100"><span className="text-sm font-black uppercase tracking-wider text-slate-800">{getDateRangeLabel()}</span></div>
 
@@ -1239,11 +1240,11 @@ export default function Dashboard() {
 
       <div className="space-y-4 pt-10 border-t-2 border-dashed border-slate-200">
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
 
           <h2 className="text-subtitle font-semibold text-ink px-1 flex items-center gap-2"><Users className="w-5 h-5" /> {showCompleted === "all" ? "Monitoring Semua Batch" : showCompleted === "completed" ? "History Batch Selesai" : "Monitoring Jastiper Aktif"}</h2>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
 
             <button onClick={handleShowCompletedClick} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", showCompleted === "completed" && "bg-emerald-600 text-white border-emerald-500 shadow-emerald-200", showCompleted === "all" && "bg-violet-600 text-white border-violet-500 shadow-violet-200")}>{showCompleted === "ongoing" ? "Tampil: AKTIF" : showCompleted === "completed" ? "Tampil: SELESAI" : "Tampil: SEMUA"}</button>
             <button onClick={() => setIsSensorMode(!isSensorMode)} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", isSensorMode && "bg-red-600 text-white border-red-500 shadow-red-200")}>{isSensorMode ? "Sensor: AKTIF" : "Sensor: NON-AKTIF"}</button>
@@ -1307,7 +1308,7 @@ export default function Dashboard() {
                              <td className="px-6 py-6 text-center border-b border-r border-slate-100"><Badge className="bg-slate-100 text-black border-none font-semibold text-sm px-3 py-1">{item.totalUnits} / {(item.batch as any).totalUnit || 0} UNIT</Badge></td>
                              <td className="px-6 py-6 text-right border-b border-r border-slate-100"><div className="flex flex-col items-end gap-1"><span className="font-black text-lg text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span><Badge className={cn("font-semibold text-[11px] uppercase border-none px-3 py-1", item.daysUntilIndo <= 2 ? "bg-orange-500 text-white shadow-sm" : "bg-slate-100 text-slate-600 border border-slate-200")}>{item.daysUntilIndo} HARI LAGI</Badge></div></td>
                              <td className="px-6 py-6 text-center border-b border-r border-slate-100">{item.totalUnits >= ((item.batch as any).totalUnit || 0) ? (<Badge className="bg-emerald-100 text-emerald-700 border-none font-semibold text-sm px-3 py-1 uppercase tracking-tight">LENGKAP</Badge>) : (<Badge className="bg-red-50 text-red-600 border border-red-100 font-semibold text-sm px-3 py-1 uppercase tracking-tight">BELUM LENGKAP</Badge>)}</td>
-                             <td className="px-8 py-6 text-right border-b border-slate-100" onClick={(e) => e.stopPropagation()}><Link href={`/batch/${batchSeq(item.batch.batchCode)}`}><Button variant="ghost" size="icon" className="rounded-xl h-10 w-10 text-slate-300 hover:text-blue-500 transition-all"><ExternalLink className="w-5 h-5" /></Button></Link></td>
+                             <td className="px-8 py-6 text-right border-b border-slate-100" onClick={(e) => e.stopPropagation()}><Link className="inline-flex" href={`/batch/${batchSeq(item.batch.batchCode)}`}><Button variant="ghost" size="icon" className="rounded-xl h-10 w-10 text-slate-300 hover:text-blue-500 transition-all"><ExternalLink className="w-5 h-5" /></Button></Link></td>
                           </tr>
                         );
                       })}
@@ -1345,7 +1346,7 @@ export default function Dashboard() {
 
                 <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center"><Package className="w-5 h-5 text-white" /></div>
 
-                <h2 className="text-title text-ink">Rekap Unit Jastiper</h2>
+                <h2 className="text-xl sm:text-title text-ink">Rekap Unit Jastiper</h2>
 
               </div>
 
@@ -1397,9 +1398,9 @@ export default function Dashboard() {
 
                           <td className="px-6 py-5 text-xs font-bold text-slate-500 w-12">{i + 1}</td>
 
-                          <td className="px-6 py-5"><div className="flex items-center gap-3"><ChevronDown className={cn("w-4 h-4 text-slate-300 transition-transform duration-300", isExpanded && "rotate-180 text-blue-600")} /><div><p className="text-sm font-black text-slate-900 group-hover:text-indigo-600 transition-colors uppercase tracking-tight">{u.name}</p>{u.name.length < 10 && <Badge variant="outline" className="mt-1 text-[8px] border-orange-200 text-orange-600 font-bold bg-orange-50/50 uppercase">Data Kurang Lengkap</Badge>}</div></div></td>
+                          <td className="px-6 py-5"><div className="flex items-center gap-3"><ChevronDown className={cn("w-4 h-4 text-slate-300 transition-transform duration-300", isExpanded && "rotate-180 text-blue-600")} /><div><p className="text-sm font-black text-slate-900 group-hover:text-indigo-600 transition-colors uppercase tracking-tight">{u.name}</p>{u.name.length < 10 && <Badge variant="outline" className="mt-1 text-[10px] border-orange-200 text-orange-600 font-bold bg-orange-50/50 uppercase">Data Kurang Lengkap</Badge>}</div></div></td>
 
-                          <td className="px-6 py-5"><div className="flex flex-wrap gap-1">{Array.from(new Set(u.details.map(d => d.jastiper))).map((s, idx) => (<Badge key={idx} variant="secondary" className="bg-blue-50 text-blue-700 border-none text-[9px] font-black px-2 py-0.5">{s}</Badge>))}</div></td>
+                          <td className="px-6 py-5"><div className="flex flex-wrap gap-1">{Array.from(new Set(u.details.map(d => d.jastiper))).map((s, idx) => (<Badge key={idx} variant="secondary" className="bg-blue-50 text-blue-700 border-none text-[10px] font-black px-2 py-0.5">{s}</Badge>))}</div></td>
 
                           <td className="px-6 py-5 text-right"><span className={cn("inline-flex items-center px-4 py-2 rounded-xl text-xs font-black transition-all shadow-sm", isExpanded ? "bg-blue-600 text-white shadow-blue-100" : "bg-slate-100 text-slate-900")}>{u.qty}</span></td>
 

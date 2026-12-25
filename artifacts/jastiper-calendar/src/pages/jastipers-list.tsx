@@ -1354,7 +1354,7 @@ export default function JastipersList() {
       ) : filtered.length === 0 ? (
         <div className="py-20 sm:py-24 text-center">
           <Users className="w-14 h-14 sm:w-16 sm:h-16 text-gray-300 mx-auto mb-4" />
-          <h3 className="text-title font-semibold text-gray-500 uppercase tracking-tight">Tidak ada data</h3>
+          <h3 className="text-xl sm:text-title font-semibold text-gray-500 uppercase tracking-tight">Tidak ada data</h3>
           <p className="text-sm font-bold text-gray-500 mt-2">
             {search ? "Coba kata kunci lain" : "Tambahkan jastiper pertama"}
           </p>

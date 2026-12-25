@@ -323,7 +323,9 @@ router.get("/:id", async (req, res): Promise<void> => {
     }
 
     const realizedProfit = totalOmzet - totalModal;
-    const projectedProfit = projectedRevenue - totalModal;
+    // Batch tanpa unit item (cuma DP fee, unit belum ada) belum punya pendapatan
+    // yang bisa dihitung, jadi profitnya 0 — bukan minus modal.
+    const projectedProfit = unitCount === 0 ? 0 : projectedRevenue - totalModal;
     const totalProfit = sales.length > 0 ? realizedProfit : projectedProfit;
 
     const summary = {

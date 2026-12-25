@@ -939,7 +939,7 @@ export default function BatchDetail() {
   <div className="pb-20">
 
     {/* ===== PAGE HEADER ===== */}
-    <div className="px-8 pt-8 pb-0">
+    <div className="pt-2 md:pt-8 pb-0">
       <div className="flex items-start gap-4 mb-5">
         <button
           onClick={() => setLocation("/")}
@@ -949,19 +949,19 @@ export default function BatchDetail() {
           <ArrowLeft className="h-4 w-4" />
         </button>
 
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {/* Row 1: Title + Code + Status */}
           <div className="flex flex-wrap items-center gap-3 mb-2">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <h1 className="text-2xl font-bold text-foreground leading-tight">
                 PENGADAAN UNIT
               </h1>
-              <span className="rounded-full px-5 py-2 text-base font-bold uppercase tracking-wider bg-muted text-muted-foreground">
+              <span className="rounded-full px-3 sm:px-5 py-1 sm:py-2 text-xs sm:text-base font-bold uppercase tracking-wider bg-muted text-muted-foreground">
                 {batchCode}
               </span>
               <span
                 className={cn(
-                  "rounded-full px-4 py-1.5 text-base font-semibold uppercase tracking-[0.12em]",
+                  "rounded-full px-3 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-base font-semibold uppercase tracking-[0.12em]",
                   statusLabel === "SELESAI"
                     ? "bg-success-soft text-success"
                     : "bg-primary-soft text-primary"
@@ -971,7 +971,7 @@ export default function BatchDetail() {
               </span>
             </div>
             {/* Tombol di sebelah kanan dengan jarak 100px */}
-            <div className="flex items-center gap-2 ml-[100px]">
+            <div className="flex flex-wrap items-center gap-2 ml-0 md:ml-[100px]">
               {!isOfficer && (
                 <button
                   onClick={generatePDF}
@@ -1025,7 +1025,7 @@ export default function BatchDetail() {
 
 
     {/* ===== MAIN CONTENT ===== */}
-    <div className="px-8 pt-6">
+    <div className="pt-4 md:pt-6">
 
       {/* Closed Batch Banner */}
       {batch.status === "tutup" && (
@@ -1232,16 +1232,16 @@ export default function BatchDetail() {
       </div>
       {/* ===== TABS ===== */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
-        <TabsList className="mb-5 rounded-xl border border-border bg-card p-1 h-auto">
-          <TabsTrigger value="timeline" className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+        <TabsList className="mb-5 w-full md:w-auto rounded-xl border border-border bg-card p-1 h-auto overflow-x-auto">
+          <TabsTrigger value="timeline" className="flex items-center gap-2 rounded-lg px-3 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base font-semibold whitespace-nowrap data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
             <History className="h-4 w-4" />
             Timeline
           </TabsTrigger>
-          <TabsTrigger value="biaya" className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          <TabsTrigger value="biaya" className="flex items-center gap-2 rounded-lg px-3 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base font-semibold whitespace-nowrap data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
             <DollarSign className="h-4 w-4" />
             Biaya
           </TabsTrigger>
-          <TabsTrigger value="sales" className="flex items-center gap-2 rounded-lg px-5 py-2.5 text-base font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          <TabsTrigger value="sales" className="flex items-center gap-2 rounded-lg px-3 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base font-semibold whitespace-nowrap data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
             <FileText className="h-4 w-4" />
             Dokumen Pendukung
           </TabsTrigger>

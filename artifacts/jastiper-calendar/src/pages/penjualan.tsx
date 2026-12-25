@@ -274,7 +274,7 @@ function InvoiceListTab() {
                   key={opt.value}
                   onClick={() => setStatusFilter(opt.value)}
                   className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-bold font-heading uppercase tracking-wide transition-all",
+                    "px-3 py-2 min-h-10 rounded-lg text-xs font-bold font-heading uppercase tracking-wide transition-all",
                     statusFilter === opt.value
                       ? "bg-primary text-white"
                       : "bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary"
@@ -297,7 +297,7 @@ function InvoiceListTab() {
                   key={opt.value}
                   onClick={() => setDatePresetFn(opt.value)}
                   className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-bold font-heading transition-all",
+                    "px-3 py-2 min-h-10 rounded-lg text-xs font-bold font-heading transition-all",
                     datePreset === opt.value
                       ? "bg-muted text-foreground border border-border"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -851,7 +851,7 @@ export default function PenjualanPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-display text-ink">
+          <h1 className="text-2xl sm:text-display text-ink">
             Penjualan
           </h1>
           <p className="text-body text-gray-500 mt-1">
@@ -868,7 +868,7 @@ export default function PenjualanPage() {
       </div>
 
       <Tabs defaultValue="invoice" className="w-full">
-        <TabsList className="mb-6">
+        <TabsList className="mb-6 max-w-full overflow-x-auto">
           <TabsTrigger value="invoice" className="gap-2">
             <Receipt className="w-4 h-4" />
             Invoice

@@ -799,7 +799,7 @@ export default function DailyTaskStagePage() {
         >
           &larr; Kembali ke daftar tahap
         </button>
-        <h1 className="text-display text-ink font-extrabold mt-1">
+        <h1 className="text-2xl sm:text-display text-ink font-extrabold mt-1">
           Tahap {stageNo} · {stage?.title}
         </h1>
         <p className="text-caption font-medium text-gray-500 mt-0.5">{fmtDateLong(date)}</p>
@@ -1004,7 +1004,7 @@ export default function DailyTaskStagePage() {
                           Progress pengumpulan
                         </p>
                         <p className="mt-0.5 flex items-baseline gap-1.5">
-                          <span className="text-display font-extrabold leading-none text-ink">
+                          <span className="text-2xl sm:text-display font-extrabold leading-none text-ink">
                             {totalMarked}
                           </span>
                           <span className="text-subtitle font-bold text-gray-400">
@@ -1014,7 +1014,7 @@ export default function DailyTaskStagePage() {
                       </div>
                       <span
                         className={cn(
-                          "rounded-xl px-3 py-1.5 text-title font-extrabold",
+                          "rounded-xl px-3 py-1.5 text-xl sm:text-title font-extrabold",
                           globalPercent >= 100
                             ? "bg-[#18a05e] text-white"
                             : "bg-[hsl(var(--primary))] text-white",

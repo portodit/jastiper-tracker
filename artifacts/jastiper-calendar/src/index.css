@@ -227,10 +227,10 @@
     font-family: var(--ds-font-heading);
     @apply tracking-tight font-bold;
   }
-  /* Skala heading seragam di semua halaman */
-  h1 { @apply text-display; }
-  h2 { @apply text-title; }
-  h3 { @apply text-subtitle; }
+  /* Skala heading seragam di semua halaman (di HP diperkecil) */
+  h1 { @apply text-2xl sm:text-display; }
+  h2 { @apply text-xl sm:text-title; }
+  h3 { @apply text-lg sm:text-subtitle; }
   h4, h5, h6 { @apply text-body; }
   .font-heading,
   .font-display {
