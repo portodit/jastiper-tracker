@@ -331,7 +331,17 @@ def main():
         )
 
         print("\n=== .env + service ===")
-        session_secret = secrets.token_hex(32)
+        # SESSION_SECRET yang sudah dipakai dipertahankan, kalau tidak setiap
+        # deploy semua user logout karena token lama tidak lagi valid.
+        _, existing_env = r.run(
+            f"grep -E '^SESSION_SECRET=' {API_DIR}/.env 2>/dev/null || true", check=False, quiet=True
+        )
+        existing_secret = ""
+        for line in existing_env.splitlines():
+            if line.startswith("SESSION_SECRET="):
+                existing_secret = line.split("=", 1)[1].strip()
+        session_secret = existing_secret or secrets.token_hex(32)
+        print("  SESSION_SECRET: dipakai ulang" if existing_secret else "  SESSION_SECRET: dibuat baru")
         env_text = (
             f"DATABASE_URL=postgresql://{DB_USER}:{db_password}@127.0.0.1:{DB_PORT}/{DB_NAME}\n"
             f"PORT={APP_PORT}\n"
