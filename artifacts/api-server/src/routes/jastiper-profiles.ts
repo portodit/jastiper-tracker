@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, jastiperProfilesTable, jastiperBatchesTable, costItemsTable, salesTable } from "@workspace/db";
+import { db, jastiperProfilesTable, jastiperBatchesTable, costItemsTable, salesTable, batchCompanionsTable } from "@workspace/db";
 import { eq, desc, and, inArray } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
 import { isOfficer, stripMoney } from "../middleware/officer-scope";
@@ -66,6 +66,18 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
     let allCosts: any[] = [];
     let allSales: any[] = [];
 
+    // Companion yang ikut batch (pembawa unit, datanya bisa belum lengkap)
+    const batchCompanions =
+      batchIds.length > 0
+        ? await db
+            .select({
+              batchId: batchCompanionsTable.batchId,
+              companionId: batchCompanionsTable.companionId,
+            })
+            .from(batchCompanionsTable)
+            .where(inArray(batchCompanionsTable.batchId, batchIds))
+        : [];
+
     if (batchIds.length > 0) {
       allCosts = await db
         .select()
@@ -106,13 +118,22 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
         const batchUnitItems = batchCosts.filter(c => c.category === "unit");
 
         const totalUnits = batchUnitItems.reduce((s, c) => s + Number(c.quantity || 1), 0);
-        // Pax = jumlah orang yang membawa unit di batch ini (pemilik unit =
-        // jastiper bila companion_id kosong, selain itu owning companion).
+        // Pax = jumlah orang yang membawa unit di batch ini.
+        // Sumber: pemilik unit (jastiper bila companion_id kosong, selain itu
+        // owning companion) + companion yang ikut batch.
         const paxOwners = new Set<number>();
         for (const unitItem of batchUnitItems) {
           paxOwners.add(Number(unitItem.companionId ?? 0));
         }
-        const pax = Math.max(1, paxOwners.size);
+        for (const bc of batchCompanions) {
+          if (bc.batchId === b.id) paxOwners.add(Number(bc.companionId));
+        }
+        // Kapasitas bawa: biasanya 1 pax membawa 2 unit. Kvota batch ikut
+        // dipakai supaya batch yang unitnya belum ada (mis. masih DP fee)
+        // tetap punya angka pax yang wajar — termasuk unit yang belum ada datanya.
+        const unitCapacity = Math.max(Number(b.totalUnit || 0), totalUnits);
+        const paxByCapacity = unitCapacity > 0 ? Math.ceil(unitCapacity / 2) : 0;
+        const pax = Math.max(1, paxOwners.size, paxByCapacity);
         const totalModal = batchCosts.reduce((s, c) => s + effectiveTotal(c), 0);
         const totalPaid = batchCosts.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
         const totalKekurangan = Math.max(0, totalModal - totalPaid);
