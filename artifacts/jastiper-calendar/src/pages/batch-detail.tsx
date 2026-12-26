@@ -168,6 +168,18 @@ import { buildProjectedPriceResolver } from "@/lib/projected-price";
 
 type TabType = "timeline" | "biaya" | "sales";
 
+// Base URL API: pakai path relatif supaya production (nginx proxy /api) aman.
+// .env frontend di-gitignore, jadi VITE_API_BASE_URL bisa tidak ada di build CI.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+
+/** Ambil urutan (bagian akhir kode batch) dari kode batch, mis. "AJCH1-040" -> 40. */
+function urutanDariKode(kode: string | undefined | null): number | null {
+  if (!kode) return null;
+  const bagian = kode.split("-");
+  const urutan = parseInt(bagian[bagian.length - 1], 10);
+  return Number.isNaN(urutan) ? null : urutan;
+}
+
 const COST_CATEGORIES = [
 
   { id: "unit", label: "Modal Unit", icon: Smartphone },
@@ -285,7 +297,7 @@ export default function BatchDetail() {
     const fetchOpts: RequestInit = token ? { headers: { Authorization: `Bearer ${token}` } } : {};
     // If it's a padded 3+ digit number (e.g. "006", "007"), treat as padded sequence — resolve via by-sequence endpoint
     if (!isNaN(num) && String(num).padStart(3, "0") === idStr && idStr.length >= 3) {
-      fetch(`${import.meta.env.VITE_API_BASE_URL}/api/batches/by-sequence/${idStr}`, fetchOpts)
+      fetch(`${API_BASE}/api/batches/by-sequence/${idStr}`, fetchOpts)
         .then(r => r.json())
         .then(data => {
           if (data.id) setResolvedId(data.id);
@@ -294,15 +306,26 @@ export default function BatchDetail() {
         .catch(() => setIdResolutionError("Gagal memuat batch"));
       return;
     }
-    // Otherwise treat as plain number — check if it matches a DB ID by trying direct fetch first
+    // Otherwise treat as plain number — bisa urutan batch, bisa id database
     if (!isNaN(num) && String(num) === idStr) {
-      fetch(`${import.meta.env.VITE_API_BASE_URL}/api/batches/by-sequence/${idStr}`, fetchOpts)
+      fetch(`${API_BASE}/api/batches/by-sequence/${idStr}`, fetchOpts)
         .then(r => r.json())
         .then(data => {
-          if (data.id) setResolvedId(data.id);
-          else setResolvedId(num);
+          if (data.id) {
+            setResolvedId(data.id);
+            return;
+          }
+          // Bukan urutan: baru coba id database, dan hanya kalau urutannya memang sama.
+          // Kalau tidak cocok jangan tampilkan batch lain yang kebetulan punya id sama.
+          return fetch(`${API_BASE}/api/batches/${num}`, fetchOpts)
+            .then(r => r.json())
+            .then(batch => {
+              if (urutanDariKode(batch?.batch?.batchCode) === num) setResolvedId(num);
+              else setIdResolutionError("Batch tidak ditemukan");
+            })
+            .catch(() => setIdResolutionError("Batch tidak ditemukan"));
         })
-        .catch(() => setResolvedId(num));
+        .catch(() => setIdResolutionError("Gagal memuat batch"));
       return;
     }
   }, [idStr]);
