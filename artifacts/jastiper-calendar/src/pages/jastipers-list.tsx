@@ -27,6 +27,8 @@ import {
   CalendarDays,
   CircleDollarSign,
   Globe,
+  ArrowUpDown,
+  ArrowUp,
 } from "lucide-react";
 
 import {
@@ -62,6 +64,9 @@ import { cn, batchSeq } from "@/lib/utils";
 import { JastiperProfileFormDialog } from "@/components/jastiper-profile-form-dialog";
 
 type BatchStatus = "ongoing" | "completed" | "all";
+
+/** Kriteria pengurutan daftar batch. */
+type BatchSort = "id" | "departure" | "profit" | "modal" | "unit";
 
 type SummaryBatch = JastiperSummary["batches"][number];
 
@@ -886,6 +891,9 @@ export default function JastipersList() {
   const [isSensorMode, setIsSensorMode] = useState(false);
   /** Tampilan daftar: dikelompokkan per jastiper, atau langsung daftar batch. */
   const [view, setView] = useState<"jastiper" | "batch">("jastiper");
+  /** Pengurutan daftar batch + arahnya. */
+  const [sortKey, setSortKey] = useState<BatchSort>("id");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   /** Label kartu statistik yang sedang dibuka rinciannya. */
   const [detailKey, setDetailKey] = useState<string | null>(null);
 
@@ -984,7 +992,8 @@ export default function JastipersList() {
 
   /**
    * Daftar batch datar: semua batch yang lolos filter, satu baris per batch
-   * (bukan per jastiper). Pencarian & status dihitung per batch.
+   * (bukan per jastiper). Pencarian & status dihitung per batch, lalu diurut
+   * sesuai pilihan (no id, tanggal, profit, modal, unit).
    */
   const flatBatches = useMemo<FlatBatch[]>(() => {
     const q = search.toLowerCase().trim();
@@ -1002,15 +1011,31 @@ export default function JastipersList() {
         rows.push({ profile: s.profile, batch: b });
       }
     }
-    // Batch terbaru (berangkat paling akhir) di atas.
+
+    // Nomor urut yang tampil di kode batch (mis. AJCH1-040 -> 40).
+    const noId = (b: SummaryBatch) => {
+      const dariKode = parseInt(batchSeq(b.batchCode), 10);
+      return Number.isNaN(dariKode) ? b.id ?? 0 : dariKode;
+    };
+
+    const arah = sortDir === "asc" ? 1 : -1;
     rows.sort((a, b) => {
-      const tglA = a.batch.departureDate || "";
-      const tglB = b.batch.departureDate || "";
-      if (tglA !== tglB) return tglB.localeCompare(tglA);
-      return (b.batch.id ?? 0) - (a.batch.id ?? 0);
+      switch (sortKey) {
+        case "departure":
+          return arah * (a.batch.departureDate || "").localeCompare(b.batch.departureDate || "");
+        case "profit":
+          return arah * ((a.batch.finance.profit || 0) - (b.batch.finance.profit || 0));
+        case "modal":
+          return arah * ((a.batch.finance.totalModal || 0) - (b.batch.finance.totalModal || 0));
+        case "unit":
+          return arah * ((a.batch.finance.totalUnits || 0) - (b.batch.finance.totalUnits || 0));
+        case "id":
+        default:
+          return arah * (noId(a.batch) - noId(b.batch));
+      }
     });
     return rows;
-  }, [scoped, search, batchStatus]);
+  }, [scoped, search, batchStatus, sortKey, sortDir]);
 
   // Global stats
   const totalJastiper = scoped.length;
@@ -1569,9 +1594,9 @@ export default function JastipersList() {
 
       {/* Filter Bar */}
       <Card className="border-none shadow-sm bg-white rounded-2xl overflow-hidden">
-        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row items-stretch md:items-center gap-3 md:gap-4">
+        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:flex-wrap items-stretch md:items-center gap-3 md:gap-4">
           {/* Search */}
-          <div className="relative flex-1 w-full">
+          <div className="relative flex-1 w-full min-w-[220px]">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 text-gray-500" />
             <Input
               placeholder="Cari nama jastiper atau kode batch..."
@@ -1619,6 +1644,33 @@ export default function JastipersList() {
               </SelectContent>
             </Select>
           </div>
+
+          {/* Urutan daftar batch (hanya dipakai di tampilan Per Batch) */}
+          {view === "batch" && (
+            <div className="flex items-center gap-2 w-full md:w-auto shrink-0">
+              <ArrowUpDown className="w-4 h-4 sm:w-5 sm:h-5 text-gray-500 shrink-0" />
+              <Select value={sortKey} onValueChange={(v) => setSortKey(v as BatchSort)}>
+                <SelectTrigger className="h-11 sm:h-12 w-full md:w-[210px] rounded-xl border-gray-200 bg-gray-50 font-bold uppercase tracking-wider text-slate-950 text-xs sm:text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="id">Urut No. ID</SelectItem>
+                  <SelectItem value="departure">Urut Tanggal Berangkat</SelectItem>
+                  <SelectItem value="profit">Urut Profit</SelectItem>
+                  <SelectItem value="modal">Urut Modal</SelectItem>
+                  <SelectItem value="unit">Urut Unit</SelectItem>
+                </SelectContent>
+              </Select>
+              <button
+                onClick={() => setSortDir(sortDir === "asc" ? "desc" : "asc")}
+                title={sortDir === "asc" ? "Naik → Turun" : "Turun → Naik"}
+                aria-label="Ubah arah urutan"
+                className="h-11 sm:h-12 w-11 sm:w-12 shrink-0 rounded-xl bg-gray-50 border border-gray-200 text-gray-600 hover:text-slate-950 hover:bg-gray-100 transition-colors inline-flex items-center justify-center"
+              >
+                <ArrowUp className={cn("w-4 h-4 sm:w-5 sm:h-5", sortDir === "desc" && "rotate-180")} />
+              </button>
+            </div>
+          )}
 
           {/* Status Filter */}
           <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
