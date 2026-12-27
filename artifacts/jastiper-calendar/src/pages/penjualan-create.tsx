@@ -1,42 +1,33 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import {
   Users,
   Package,
-  TrendingUp,
   Loader2,
-  Plus,
   X,
-  ChevronRight,
-  ChevronLeft,
   Upload,
   Check,
   Image as ImageIcon,
-  FileText,
   CreditCard,
-  ShoppingBag,
-  Eye,
-  Trash2,
-  Receipt,
+  Search,
+  RotateCcw,
+  UserRound,
+  Plus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import { useProfiles, useBatches, useSellers, useCreateSeller } from "@/hooks/use-api";
+import { InvoiceDocumentA4, type InvoiceView } from "@/lib/invoice-document";
+import { useAuth } from "@/hooks/use-auth";
+import { useProfiles, useBatches, useSellers, useCreateSeller, useInvoices, useInvoiceCustomers, useSellableUnits, api } from "@/hooks/use-api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -57,10 +48,7 @@ interface InvoiceItem {
 interface FormState {
   customerName: string;
   customerPhone: string;
-  customerEmail: string;
-  customerAddress: string;
   channel: string;
-  handledBy: string;
   notes: string;
   paymentMethod: string;
   paymentRef: string;
@@ -90,57 +78,6 @@ function parseCurrency(str: string): number {
 function formatInputCurrency(value: string): string {
   const num = parseCurrency(value);
   return num ? num.toLocaleString("id-ID") : "";
-}
-
-// ─── Step Indicator ───────────────────────────────────────────────────────────
-
-const STEPS = [
-  { num: 1, label: "Info Pelanggan" },
-  { num: 2, label: "Pilih Unit" },
-  { num: 3, label: "Pembayaran" },
-  { num: 4, label: "Ringkasan" },
-];
-
-function StepIndicator({ current }: { current: number }) {
-  return (
-    <div className="flex gap-1.5 p-1.5 bg-muted rounded-xl border border-border mb-6">
-      {STEPS.map((step, idx) => {
-        const done = step.num < current;
-        const active = step.num === current;
-        return (
-          <button
-            key={step.num}
-            onClick={() => {
-              /* navigation handled by form state */
-            }}
-            className={cn(
-              "flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold uppercase tracking-wide transition-all duration-200",
-              "font-heading",
-              active
-                ? "bg-white text-primary shadow-sm"
-                : done
-                  ? "text-success"
-                  : "text-muted-foreground"
-            )}
-          >
-            <span
-              className={cn(
-                "w-5 h-5 rounded-full border-2 flex items-center justify-center text-[10px] shrink-0",
-                active
-                  ? "border-primary bg-primary text-white"
-                  : done
-                    ? "border-success bg-success text-white"
-                    : "border-current"
-              )}
-            >
-              {done ? <Check className="w-3 h-3" /> : step.num}
-            </span>
-            <span className="hidden sm:inline">{step.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 // ─── Checkbox Cell ────────────────────────────────────────────────────────────
@@ -252,23 +189,22 @@ function PhotoUploadBox({
 
 export default function PenjualanCreatePage() {
   const { toast } = useToast();
-  const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
 
   // ─── Data ─────────────────────────────────────────────────────────────────
   const { data: profilesData } = useProfiles();
   const { data: batchesData } = useBatches();
   const { data: sellersData } = useSellers();
+  const { data: invoiceData } = useInvoices();
+  const { data: customerData } = useInvoiceCustomers();
+  const { data: sellableData } = useSellableUnits();
   const createSeller = useCreateSeller();
 
   // ─── Form State ────────────────────────────────────────────────────────────
   const [form, setForm] = useState<FormState>({
     customerName: "",
     customerPhone: "",
-    customerEmail: "",
-    customerAddress: "",
     channel: "pos",
-    handledBy: "",
     notes: "",
     paymentMethod: "transfer_bca",
     paymentRef: "",
@@ -279,31 +215,77 @@ export default function PenjualanCreatePage() {
     documentationUrls: [],
   });
 
+  // ─── Petugas: otomatis dari akun yang sedang login ────────────────────────
+  const { user, refreshUser } = useAuth();
+  const accountName = user?.email ?? "";
+
+  // Kalau data akun belum tersimpan di browser, ambil dari server.
+  useEffect(() => {
+    if (!user) void refreshUser();
+  }, [user, refreshUser]);
+
+  const petugas = useMemo(() => {
+    const list = (sellersData ?? []) as { id: number; name: string }[];
+    return list.find((s) => s.name.toLowerCase() === accountName.toLowerCase());
+  }, [sellersData, accountName]);
+
+  // Kalau belum ada petugas untuk akun ini, buat dari akun yang sedang login.
+  const sellerCreated = useRef(false);
+  useEffect(() => {
+    if (!accountName || petugas || sellerCreated.current) return;
+    sellerCreated.current = true;
+    createSeller.mutate({ name: accountName });
+  }, [accountName, petugas, createSeller]);
+
   // ─── IMEI / Unit Selection ────────────────────────────────────────────────
-  // Build a flat list of available units from all batches
+  // Unit yang bisa dijual diambil dari cost item kategori "unit" tiap batch,
+  // karena di situ tersimpan model, IMEI, dan harga yang dipakai batch.
+  const soldUnitIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const inv of (invoiceData?.invoices ?? []) as any[]) {
+      for (const item of inv.items ?? []) {
+        if (item.unitId) ids.add(item.unitId);
+      }
+    }
+    return ids;
+  }, [invoiceData]);
+
   const availableUnits = useMemo(() => {
-    if (!batchesData?.batches) return [];
-    return batchesData.batches.flatMap((batch) =>
-      (batch as any).units?.map((unit: any) => ({
-        id: unit.id,
-        batchId: batch.id,
-        batchName: batch.batchName,
-        model: unit.model,
-        imei: unit.imei || "",
-        color: unit.color || "",
-        storage: unit.region || "",
-        purchasePrice: unit.purchasePrice,
-        // Default selling price = purchase price (user adjusts later)
-        sellingPrice: unit.purchasePrice,
-      })) ?? []
-    );
-  }, [batchesData]);
+    return (sellableData?.units ?? []).map((u) => ({
+      id: u.id,
+      batchId: u.batchId,
+      batchName: u.batchName || "",
+      batchCode: u.batchCode || "",
+      model: u.itemName || "",
+      imei: u.imei || "",
+      color: u.color || "",
+      storage: "",
+      // Harga dari batch: modal unit yang tercatat di batch tersebut.
+      batchPrice: Number(u.amount) || 0,
+      // Bawaan invoice = harga dari batch, bisa diubah manual.
+      sellingPrice: Number(u.amount) || 0,
+      sold: soldUnitIds.has(u.id),
+    }));
+  }, [sellableData, soldUnitIds]);
+
+  /** Pencarian IMEI/model + filter batch. */
+  const [unitSearch, setUnitSearch] = useState("");
+  const [unitBatch, setUnitBatch] = useState("all");
+
+  const filteredUnits = useMemo(() => {
+    const q = unitSearch.toLowerCase().trim();
+    return availableUnits.filter((u) => {
+      if (unitBatch !== "all" && String(u.batchId) !== unitBatch) return false;
+      if (q) {
+        const haystack = `${u.imei} ${u.model} ${u.color}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [availableUnits, unitSearch, unitBatch]);
 
   const [selectedUnits, setSelectedUnits] = useState<Map<number, { qty: number; sellingPrice: number }>>(new Map());
   const [selectAll, setSelectAll] = useState(false);
-
-  // ─── Accessories ────────────────────────────────────────────────────────────
-  const [accessories, setAccessories] = useState<InvoiceItem[]>([]);
 
   // ─── Computed Items ───────────────────────────────────────────────────────
   const invoiceItems = useMemo<InvoiceItem[]>(() => {
@@ -316,7 +298,7 @@ export default function PenjualanCreatePage() {
           id: `unit-${unitId}`,
           unitId,
           itemName: unit.model,
-          imei: unit.imeei,
+          imei: unit.imei,
           color: unit.color,
           storage: unit.storage,
           quantity: data.qty,
@@ -327,8 +309,8 @@ export default function PenjualanCreatePage() {
       }
     });
 
-    return [...items, ...accessories.filter((a) => a.itemName.trim() !== "")];
-  }, [selectedUnits, availableUnits, accessories]);
+    return items;
+  }, [selectedUnits, availableUnits]);
 
   const subtotal = useMemo(
     () => invoiceItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
@@ -340,10 +322,98 @@ export default function PenjualanCreatePage() {
   const amountPaid = parseCurrency(form.amountPaid);
   const balanceDue = total - amountPaid;
 
+  /** Invoice draf untuk preview di kolom kanan. */
+  const draftInvoice = useMemo<InvoiceView>(
+    () => ({
+      invoiceNumber: "DRAFT",
+      invoiceDate: new Date().toISOString(),
+      customerName: form.customerName || "—",
+      customerPhone: form.customerPhone || null,
+      customerAddress: null,
+      subtotal,
+      discountAmount: discount,
+      shippingCost: shipping,
+      total,
+      amountPaid,
+      balanceDue,
+      paymentMethod: form.paymentMethod,
+      paymentStatus: balanceDue > 0 ? "piutang" : "lunas",
+      channel: form.channel,
+      notes: form.notes,
+      items: invoiceItems.map((item) => ({
+        itemName: item.itemName,
+        imei: item.imei || null,
+        color: item.color || null,
+        storage: item.storage || null,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        isAccessory: item.isAccessory,
+      })),
+    }),
+    [
+      form.customerName,
+      form.customerPhone,
+      form.paymentMethod,
+      form.channel,
+      form.notes,
+      subtotal,
+      discount,
+      shipping,
+      total,
+      amountPaid,
+      balanceDue,
+      invoiceItems,
+    ],
+  );
+
   // ─── Handlers ──────────────────────────────────────────────────────────────
   const updateForm = useCallback((field: keyof FormState, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   }, []);
+
+  /**
+   * Customer: bisa dicari dari nama yang sudah tersimpan. Kalau tidak ada,
+   * teks yang diketik dipakai sebagai customer baru (otomatis tersimpan
+   * saat invoice dibuat).
+   */
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [customerQuery, setCustomerQuery] = useState("");
+
+  const savedCustomers = useMemo(
+    () => (customerData?.customers ?? []) as { name: string; phone?: string | null; count?: number }[],
+    [customerData],
+  );
+
+  const matchedCustomers = useMemo(() => {
+    const q = customerQuery.toLowerCase().trim();
+    if (!q) return savedCustomers;
+    return savedCustomers.filter((c) => c.name.toLowerCase().includes(q));
+  }, [savedCustomers, customerQuery]);
+
+  const isNewCustomer = useMemo(() => {
+    const q = customerQuery.trim();
+    if (!q) return false;
+    return !savedCustomers.some((c) => c.name.toLowerCase() === q.toLowerCase());
+  }, [savedCustomers, customerQuery]);
+
+  /** Pilih customer yang sudah tersimpan: nama + WhatsApp ikut terisi. */
+  const pickSavedCustomer = useCallback((customer: { name: string; phone?: string | null }) => {
+    setForm((prev) => ({
+      ...prev,
+      customerName: customer.name,
+      customerPhone: customer.phone || prev.customerPhone || "",
+    }));
+    setCustomerQuery(customer.name);
+    setCustomerOpen(false);
+  }, []);
+
+  /** Pakai teks yang diketik sebagai customer baru. */
+  const useTypedCustomer = useCallback(() => {
+    const name = customerQuery.trim();
+    if (!name) return;
+    setForm((prev) => ({ ...prev, customerName: name }));
+    setCustomerOpen(false);
+  }, [customerQuery]);
 
   const toggleUnit = useCallback((unitId: number) => {
     setSelectedUnits((prev) => {
@@ -352,6 +422,7 @@ export default function PenjualanCreatePage() {
         next.delete(unitId);
       } else {
         const unit = availableUnits.find((u) => u.id === unitId);
+        if (unit?.sold) return prev;
         next.set(unitId, { qty: 1, sellingPrice: unit?.sellingPrice || 0 });
       }
       return next;
@@ -372,35 +443,13 @@ export default function PenjualanCreatePage() {
       setSelectedUnits(new Map());
     } else {
       const all = new Map<number, { qty: number; sellingPrice: number }>();
-      availableUnits.forEach((u) => all.set(u.id, { qty: 1, sellingPrice: u.sellingPrice }));
+      filteredUnits
+        .filter((u) => !u.sold)
+        .forEach((u) => all.set(u.id, { qty: 1, sellingPrice: u.sellingPrice }));
       setSelectedUnits(all);
     }
     setSelectAll(!selectAll);
-  }, [selectAll, availableUnits]);
-
-  const addAccessory = useCallback(() => {
-    setAccessories((prev) => [
-      ...prev,
-      {
-        id: `acc-${Date.now()}`,
-        itemName: "",
-        quantity: 1,
-        unitPrice: 0,
-        isAccessory: true,
-        selected: true,
-      },
-    ]);
-  }, []);
-
-  const updateAccessory = useCallback((id: string, field: keyof InvoiceItem, value: string | number | boolean) => {
-    setAccessories((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, [field]: value } : a))
-    );
-  }, []);
-
-  const removeAccessory = useCallback((id: string) => {
-    setAccessories((prev) => prev.filter((a) => a.id !== id));
-  }, []);
+  }, [selectAll, filteredUnits]);
 
   const handleFileUpload = useCallback((type: "payment" | "doc", file: File) => {
     // For now, just store as data URL for preview. In production, upload to /api/invoices/upload
@@ -431,46 +480,47 @@ export default function PenjualanCreatePage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/api/invoices", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerName: form.customerName,
-          customerPhone: form.customerPhone,
-          customerEmail: form.customerEmail,
-          customerAddress: form.customerAddress,
-          channel: form.channel,
-          sellerId: form.handledBy ? parseInt(form.handledBy) : undefined,
-          subtotal,
-          discountAmount: discount,
-          discountCode: discount > 0 ? "DISKON" : undefined,
-          shippingCost: shipping,
-          total,
-          amountPaid,
-          balanceDue,
-          paymentMethod: form.paymentMethod,
-          paymentReference: form.paymentRef,
-          paymentStatus: balanceDue > 0 ? "piutang" : "lunas",
-          notes: form.notes,
-          paymentProofUrl: form.paymentProofUrl,
-          documentationUrls: form.documentationUrls,
-          items: invoiceItems.map((item) => ({
-            unitId: item.unitId,
-            saleId: item.saleId,
-            itemName: item.itemName,
-            imei: item.imei,
-            color: item.color,
-            storage: item.storage,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            isAccessory: item.isAccessory,
-          })),
-        }),
-      });
+      // Kalau semua unit dari satu batch, invoice-nya dikaitkan ke batch itu.
+      const batchIds = [
+        ...new Set(
+          [...selectedUnits.keys()]
+            .map((id) => availableUnits.find((u) => u.id === id)?.batchId)
+            .filter(Boolean),
+        ),
+      ] as number[];
 
-      if (!res.ok) throw new Error("Failed to create invoice");
+      const data = (await api.createInvoice({
+        customerName: form.customerName,
+        customerPhone: form.customerPhone,
+        channel: form.channel,
+        batchId: batchIds.length === 1 ? batchIds[0] : undefined,
+        sellerId: petugas?.id,
+        subtotal,
+        discountAmount: discount,
+        discountCode: discount > 0 ? "DISKON" : undefined,
+        shippingCost: shipping,
+        total,
+        amountPaid,
+        balanceDue,
+        paymentMethod: form.paymentMethod,
+        paymentReference: form.paymentRef,
+        paymentStatus: balanceDue > 0 ? "piutang" : "lunas",
+        notes: form.notes,
+        paymentProofUrl: form.paymentProofUrl,
+        documentationUrls: form.documentationUrls,
+        items: invoiceItems.map((item) => ({
+          unitId: item.unitId,
+          saleId: item.saleId,
+          itemName: item.itemName,
+          imei: item.imei,
+          color: item.color,
+          storage: item.storage,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          isAccessory: item.isAccessory,
+        })),
+      })) as { invoice: { invoiceNumber: string } };
 
-      const data = await res.json();
       toast({
         title: "Invoice berhasil dibuat!",
         description: `No. Invoice: ${data.invoice.invoiceNumber}`,
@@ -479,30 +529,30 @@ export default function PenjualanCreatePage() {
 
       // Reset form
       setForm({
-        customerName: "", customerPhone: "", customerEmail: "",
-        customerAddress: "", channel: "pos", handledBy: "", notes: "",
+        customerName: "", customerPhone: "",
+        channel: "pos", notes: "",
         paymentMethod: "transfer_bca", paymentRef: "",
         amountPaid: "", discountAmount: "0", shippingCost: "0",
         paymentProofUrl: "", documentationUrls: [],
       });
       setSelectedUnits(new Map());
-      setAccessories([]);
-      setStep(1);
+      setCustomerQuery("");
     } catch (err) {
-      toast({ title: "Gagal membuat invoice", description: String(err), variant: "destructive" });
+      const message =
+        err instanceof Error
+          ? err.message
+          : (err as { error?: string })?.error ?? String(err);
+      toast({ title: "Gagal membuat invoice", description: message, variant: "destructive" });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const goNext = () => setStep((s) => Math.min(s + 1, 4));
-  const goPrev = () => setStep((s) => Math.max(s - 1, 1));
-
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className="mx-auto max-w-7xl grid gap-6 lg:grid-cols-[minmax(0,1fr)_470px]">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 lg:col-span-2">
         <div>
           <h1 className="text-2xl sm:text-display text-ink">
             Invoice Baru
@@ -515,15 +565,14 @@ export default function PenjualanCreatePage() {
           <Button variant="outline" onClick={() => {
             if (confirm("Reset semua data?")) {
               setForm({
-                customerName: "", customerPhone: "", customerEmail: "",
-                customerAddress: "", channel: "pos", handledBy: "", notes: "",
+                customerName: "", customerPhone: "",
+                channel: "pos", notes: "",
                 paymentMethod: "transfer_bca", paymentRef: "",
                 amountPaid: "", discountAmount: "0", shippingCost: "0",
                 paymentProofUrl: "", documentationUrls: [],
               });
               setSelectedUnits(new Map());
-              setAccessories([]);
-              setStep(1);
+              setCustomerQuery("");
             }
           }}>
             Reset
@@ -531,53 +580,96 @@ export default function PenjualanCreatePage() {
         </div>
       </div>
 
-      <StepIndicator current={step} />
-
-      {/* ─── STEP 1: Customer Info ──────────────────────────────────────── */}
-      {step === 1 && (
-        <Card>
+      {/* Isian (kiri) */}
+      <div className="min-w-0">
+        {/* ─── Data invoice ──────────────────────────────────────────────── */}
+        <Card className="mb-4">
           <CardHeader className="flex flex-row items-center gap-3 pb-4">
             <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
               <Users className="w-5 h-5 text-primary" />
             </div>
             <div>
               <h2 className="text-subtitle font-semibold text-ink">Informasi Pelanggan</h2>
-              <p className="text-caption text-gray-500">Nama lengkap, kontak, dan alamat pelanggan</p>
+              <p className="text-caption text-gray-500">Cari customer tersimpan atau pakai nama baru</p>
             </div>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="customerName" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
                 Nama Pelanggan <span className="text-destructive">*</span>
               </Label>
-              <Input
-                id="customerName"
-                placeholder="cth: Budi Santoso"
-                value={form.customerName}
-                onChange={(e) => updateForm("customerName", e.target.value)}
-              />
+              <Popover open={customerOpen} onOpenChange={setCustomerOpen}>
+                <PopoverAnchor className="block">
+                  <Input
+                    id="customerName"
+                    role="combobox"
+                    aria-expanded={customerOpen}
+                    placeholder="Cari nama customer..."
+                    value={customerQuery}
+                    onFocus={() => setCustomerOpen(true)}
+                    onChange={(e) => {
+                      setCustomerQuery(e.target.value);
+                      setForm((prev) => ({ ...prev, customerName: e.target.value }));
+                      setCustomerOpen(true);
+                    }}
+                  />
+                </PopoverAnchor>
+                <PopoverContent
+                  className="w-[var(--radix-popover-trigger-width)] p-0"
+                  align="start"
+                  sideOffset={4}
+                >
+                  <Command>
+                    <CommandList>
+                      <CommandEmpty>
+                        {isNewCustomer ? (
+                          <button
+                            type="button"
+                            onClick={useTypedCustomer}
+                            className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-sm font-semibold text-primary hover:bg-primary/5"
+                          >
+                            <Plus className="w-4 h-4" />
+                            Tambah "{customerQuery.trim()}" sebagai customer baru
+                          </button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            Belum ada customer tersimpan
+                          </span>
+                        )}
+                      </CommandEmpty>
+                      <CommandGroup heading="Customer tersimpan">
+                        {matchedCustomers.map((c) => (
+                          <CommandItem
+                            key={c.name}
+                            value={c.name}
+                            onSelect={() => pickSavedCustomer(c)}
+                          >
+                            <span className="font-semibold">{c.name}</span>
+                            <span className="ml-auto text-xs text-muted-foreground">
+                              {c.phone || "tanpa WA"}
+                            </span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+              <p className="text-[11px] text-muted-foreground">
+                {savedCustomers.length > 0
+                  ? `${savedCustomers.length} customer tersimpan — ketik untuk mencari, klik untuk memakai`
+                  : "Belum ada customer tersimpan — nama baru otomatis tersimpan saat invoice dibuat"}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="customerPhone" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                No. Telepon / WhatsApp
+                No. WhatsApp
               </Label>
               <Input
                 id="customerPhone"
                 placeholder="cth: 0812-3456-7890"
                 value={form.customerPhone}
                 onChange={(e) => updateForm("customerPhone", e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="customerEmail" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Email
-              </Label>
-              <Input
-                id="customerEmail"
-                type="email"
-                placeholder="cth: budi@email.com"
-                value={form.customerEmail}
-                onChange={(e) => updateForm("customerEmail", e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
@@ -595,32 +687,22 @@ export default function PenjualanCreatePage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="customerAddress" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Alamat Pengiriman
-              </Label>
-              <Textarea
-                id="customerAddress"
-                placeholder="cth: Jl. Ahmad Yani No. 12, Surabaya 60271"
-                value={form.customerAddress}
-                onChange={(e) => updateForm("customerAddress", e.target.value)}
-                rows={2}
-              />
-            </div>
             <div className="space-y-1.5">
-              <Label htmlFor="handledBy" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
                 Petugas / Kasir
               </Label>
-              <Select value={form.handledBy} onValueChange={(v) => updateForm("handledBy", v)}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Pilih petugas..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {sellersData?.map((s) => (
-                    <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex h-10 items-center gap-2 rounded-lg border border-input bg-muted/40 px-3">
+                <UserRound className="w-4 h-4 text-muted-foreground" />
+                <span className="text-sm font-semibold text-foreground truncate">
+                  {accountName || "Akun login"}
+                </span>
+                <Badge variant="outline" className="ml-auto text-[10px] font-bold uppercase tracking-wide">
+                  {user?.role ?? "officer"}
+                </Badge>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Otomatis dari akun yang sedang login
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="notes" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
@@ -634,477 +716,419 @@ export default function PenjualanCreatePage() {
               />
             </div>
           </CardContent>
-          <div className="px-6 pb-6 flex justify-end">
-            <Button onClick={goNext} className="gap-2">
-              Lanjut: Pilih Unit <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
         </Card>
-      )}
 
-      {/* ─── STEP 2: Select Units ────────────────────────────────────────── */}
-      {step === 2 && (
-        <>
-          {/* IMEI Table */}
-          <Card className="mb-4">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-                  <Package className="w-5 h-5 text-success" />
-                </div>
-                <div>
-                  <h2 className="text-subtitle font-semibold text-ink">Pilih Unit iPhone</h2>
-                  <p className="text-xs text-muted-foreground">
-                    {selectedUnits.size} unit dipilih dari {availableUnits.length} unit tersedia
-                  </p>
-                </div>
+        {/* ─── Pilih unit ────────────────────────────────────────────────── */}
+        <Card className="mb-4">
+          <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
+                <Package className="w-5 h-5 text-success" />
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={toggleSelectAll}
-                className="text-xs"
+              <div>
+                <h2 className="text-subtitle font-semibold text-ink">Pilih Unit iPhone</h2>
+                <p className="text-xs text-muted-foreground">
+                  {selectedUnits.size} unit dipilih dari {availableUnits.length} unit tersedia
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={toggleSelectAll}
+              className="text-xs"
+            >
+              {selectAll ? "Batal Pilih Semua" : "Pilih Semua"}
+            </Button>
+          </CardHeader>
+
+          {/* Cari IMEI + filter batch */}
+          <div className="px-4 sm:px-6 pb-3 flex flex-col sm:flex-row gap-2 sm:gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input
+                placeholder="Cari IMEI atau model HP..."
+                className="pl-9 h-10"
+                value={unitSearch}
+                onChange={(e) => setUnitSearch(e.target.value)}
+              />
+            </div>
+            <Select value={unitBatch} onValueChange={setUnitBatch}>
+              <SelectTrigger className="h-10 sm:w-[220px]">
+                <SelectValue placeholder="Semua batch" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua batch</SelectItem>
+                {(batchesData?.batches ?? []).map((b: any) => (
+                  <SelectItem key={b.id} value={String(b.id)}>
+                    {b.batchCode || b.batchName} · {b.batchName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="px-4 sm:px-6 pb-2 flex items-center justify-between">
+            <p className="text-[11px] font-semibold text-muted-foreground">
+              Menampilkan {filteredUnits.length} dari {availableUnits.length} unit
+              {unitSearch ? ` · pencarian "${unitSearch}"` : ""}
+            </p>
+            {(unitSearch || unitBatch !== "all") && (
+              <button
+                onClick={() => {
+                  setUnitSearch("");
+                  setUnitBatch("all");
+                }}
+                className="text-[11px] font-bold text-primary hover:underline"
               >
-                {selectAll ? "Batal Pilih Semua" : "Pilih Semua"}
-              </Button>
-            </CardHeader>
-            <CardContent className="p-0 overflow-x-auto">
-              {availableUnits.length === 0 ? (
-                <div className="p-8 text-center">
-                  <Package className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
-                  <p className="text-sm font-semibold text-muted-foreground">
-                    Tidak ada unit tersedia
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Unit akan muncul setelah ada batch dengan unit di sistem
-                  </p>
-                </div>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th className="w-10 p-3 text-left">
-                        <CheckboxCell
-                          checked={selectAll}
-                          indeterminate={selectedUnits.size > 0 && !selectAll}
-                          onChange={toggleSelectAll}
-                        />
-                      </th>
-                      <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Batch</th>
-                      <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Model</th>
-                      <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">IMEI</th>
-                      <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Warna</th>
-                      <th className="p-3 text-right text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Harga Jual</th>
+                Bersihkan filter
+              </button>
+            )}
+          </div>
+
+          <CardContent className="p-0 overflow-x-auto">
+            {availableUnits.length === 0 ? (
+              <div className="p-8 text-center">
+                <Package className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                <p className="text-sm font-semibold text-muted-foreground">
+                  Tidak ada unit tersedia
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Unit akan muncul setelah ada batch dengan unit di sistem
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th className="w-10 p-3 text-left">
+                      <CheckboxCell
+                        checked={selectAll}
+                        indeterminate={selectedUnits.size > 0 && !selectAll}
+                        onChange={toggleSelectAll}
+                      />
+                    </th>
+                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Batch</th>
+                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Model</th>
+                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">IMEI</th>
+                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Warna</th>
+                    <th className="p-3 text-right text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Harga Jual</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUnits.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center">
+                        <p className="text-sm font-semibold text-muted-foreground">
+                          Tidak ada unit yang cocok
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Ubah kata kunci IMEI atau pilih batch lain
+                        </p>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {availableUnits.map((unit) => {
-                      const isSelected = selectedUnits.has(unit.id);
-                      return (
-                        <tr
-                          key={unit.id}
-                          className={cn(
-                            "border-b border-border/50 cursor-pointer transition-colors",
-                            isSelected ? "bg-primary/5" : "hover:bg-muted/50"
-                          )}
-                          onClick={() => toggleUnit(unit.id)}
-                        >
-                          <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                  )}
+                  {filteredUnits.map((unit) => {
+                    const isSelected = selectedUnits.has(unit.id);
+                    return (
+                      <tr
+                        key={unit.id}
+                        className={cn(
+                          "border-b border-border/50 transition-colors",
+                          unit.sold
+                            ? "opacity-50"
+                            : "cursor-pointer hover:bg-muted/50",
+                          isSelected && "bg-primary/5"
+                        )}
+                        onClick={() => !unit.sold && toggleUnit(unit.id)}
+                      >
+                        <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                          {unit.sold ? (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground"
+                            >
+                              Terjual
+                            </Badge>
+                          ) : (
                             <CheckboxCell
                               checked={isSelected}
                               onChange={() => toggleUnit(unit.id)}
                             />
-                          </td>
-                          <td className="p-3">
-                            <span className="text-xs font-semibold text-muted-foreground">{unit.batchName}</span>
-                          </td>
-                          <td className="p-3 font-semibold text-foreground">{unit.model}</td>
-                          <td className="p-3 font-mono text-xs text-muted-foreground">{unit.imei || "—"}</td>
-                          <td className="p-3 text-muted-foreground">{unit.color || "—"}</td>
-                          <td className="p-3 text-right">
-                            {isSelected ? (
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            {unit.batchName}
+                          </span>
+                          {unit.batchCode && (
+                            <span className="block text-[10px] font-bold text-muted-foreground/70">
+                              {unit.batchCode}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 font-semibold text-foreground">{unit.model}</td>
+                        <td className="p-3 font-mono text-xs text-muted-foreground">{unit.imei || "—"}</td>
+                        <td className="p-3 text-muted-foreground">{unit.color || "—"}</td>
+                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          {isSelected ? (
+                            <div className="ml-auto w-36">
                               <Input
                                 type="text"
-                                className="w-32 text-right ml-auto font-semibold"
-                                value={formatInputCurrency(String(selectedUnits.get(unit.id)?.sellingPrice || 0))}
+                                className="text-right font-semibold"
+                                value={formatInputCurrency(
+                                  String(selectedUnits.get(unit.id)?.sellingPrice || 0),
+                                )}
                                 onChange={(e) => {
                                   const num = parseCurrency(e.target.value);
                                   updateUnitPrice(unit.id, num);
                                 }}
-                                onClick={(e) => e.stopPropagation()}
                               />
-                            ) : (
-                              <span className="font-semibold">{formatCurrency(unit.sellingPrice)}</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </CardContent>
-          </Card>
+                              <div className="mt-1 flex items-center justify-end gap-1">
+                                <span className="text-[10px] text-muted-foreground">
+                                  Batch: {formatCurrency(unit.batchPrice)}
+                                </span>
+                                <button
+                                  onClick={() => updateUnitPrice(unit.id, unit.batchPrice)}
+                                  title="Kembalikan ke harga batch"
+                                  className="text-muted-foreground hover:text-primary transition-colors"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="font-semibold">{formatCurrency(unit.sellingPrice)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
 
-          {/* Accessories */}
-          <Card className="mb-4">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center">
-                  <ShoppingBag className="w-5 h-5 text-warning" />
-                </div>
-                <div>
-                  <h2 className="text-subtitle font-semibold text-ink">Tambah Accessories</h2>
-                  <p className="text-xs text-muted-foreground">Item non-IMEI: case, charger, tempered glass, dll.</p>
-                </div>
-              </div>
-              <Button variant="outline" size="sm" onClick={addAccessory} className="gap-1.5">
-                <Plus className="w-3.5 h-3.5" /> Tambah Item
-              </Button>
-            </CardHeader>
-            <CardContent className="p-0">
-              {accessories.length === 0 ? (
-                <div className="p-6 text-center">
-                  <p className="text-xs text-muted-foreground">
-                    Belum ada accessories. Klik "Tambah Item" untuk menambah.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-border/50">
-                  {accessories.map((acc) => (
-                    <div key={acc.id} className="flex items-center gap-3 p-3">
-                      <Input
-                        placeholder="Nama item (cth: iPhone Case)"
-                        className="flex-1 text-sm"
-                        value={acc.itemName}
-                        onChange={(e) => updateAccessory(acc.id, "itemName", e.target.value)}
-                      />
-                      <Input
-                        type="text"
-                        placeholder="Harga"
-                        className="w-32 text-sm text-right"
-                        value={formatInputCurrency(String(acc.unitPrice))}
-                        onChange={(e) => updateAccessory(acc.id, "unitPrice", parseCurrency(e.target.value))}
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Qty"
-                        className="w-16 text-sm text-center"
-                        value={acc.quantity}
-                        min={1}
-                        onChange={(e) => updateAccessory(acc.id, "quantity", parseInt(e.target.value) || 1)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-destructive hover:bg-destructive/10 shrink-0"
-                        onClick={() => removeAccessory(acc.id)}
-                      >
-                        <X className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Summary mini */}
-          {invoiceItems.length > 0 && (
-            <Card className="mb-4 bg-muted/50 border-dashed">
-              <CardContent className="py-4 flex justify-between items-center">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">{invoiceItems.length} item dipilih</p>
-                  <p className="text-xs text-muted-foreground">
-                    {invoiceItems.filter((i) => !i.isAccessory).length} unit + {invoiceItems.filter((i) => i.isAccessory).length} accessories
-                  </p>
-                </div>
-                <p className="text-lg font-black font-heading text-foreground">
-                  {formatCurrency(subtotal)}
-                </p>
-              </CardContent>
-            </Card>
-          )}
-
-          <div className="flex justify-between">
-            <Button variant="outline" onClick={goPrev} className="gap-2">
-              <ChevronLeft className="w-4 h-4" /> Kembali
-            </Button>
-            <Button onClick={goNext} className="gap-2">
-              Lanjut: Pembayaran <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </>
-      )}
-
-      {/* ─── STEP 3: Payment ──────────────────────────────────────────────── */}
-      {step === 3 && (
-        <>
-          {/* Payment Method */}
-          <Card className="mb-4">
-            <CardHeader className="flex flex-row items-center gap-3 pb-4">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-                <CreditCard className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <h2 className="text-subtitle font-semibold text-ink">Metode & Bukti Pembayaran</h2>
-                <p className="text-xs text-muted-foreground">Pilih metode dan upload bukti transfer</p>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-1.5 mb-5">
-                <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Metode Pembayaran
+        {/* ─── Pembayaran ────────────────────────────────────────────────── */}
+        <Card className="mb-4">
+          <CardHeader className="flex flex-row items-center gap-3 pb-4">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <CreditCard className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <h2 className="text-subtitle font-semibold text-ink">Metode & Bukti Pembayaran</h2>
+              <p className="text-xs text-muted-foreground">Pilih metode dan upload bukti transfer</p>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-1.5 mb-5">
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Metode Pembayaran
+              </Label>
+              <Select
+                value={form.paymentMethod}
+                onValueChange={(v) => updateForm("paymentMethod", v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Pilih metode pembayaran" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Tunai</SelectItem>
+                  <SelectItem value="transfer_bca">Transfer BCA</SelectItem>
+                  <SelectItem value="transfer_mandiri">Transfer Mandiri</SelectItem>
+                  <SelectItem value="transfer_bri">Transfer BRI</SelectItem>
+                  <SelectItem value="qris">QRIS</SelectItem>
+                  <SelectItem value="cicilan">Cicilan</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="paymentRef" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  No. Referensi Pembayaran
                 </Label>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { value: "transfer_bca", label: "Transfer BCA" },
-                    { value: "transfer_mandiri", label: "Transfer Mandiri" },
-                    { value: "transfer_bri", label: "Transfer BRI" },
-                    { value: "cash", label: "Tunai" },
-                    { value: "qris", label: "QRIS" },
-                    { value: "cicilan", label: "Cicilan" },
-                  ].map((method) => (
-                    <button
-                      key={method.value}
-                      onClick={() => updateForm("paymentMethod", method.value)}
-                      className={cn(
-                        "px-4 py-2 rounded-lg border-2 text-xs font-bold font-heading uppercase tracking-wide transition-all duration-150",
-                        form.paymentMethod === method.value
-                          ? "border-primary bg-primary/5 text-primary"
-                          : "border-border text-muted-foreground hover:border-primary hover:text-primary"
-                      )}
-                    >
-                      {method.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="paymentRef" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    No. Referensi Pembayaran
-                  </Label>
-                  <Input
-                    id="paymentRef"
-                    placeholder="cth: TRF-987654"
-                    value={form.paymentRef}
-                    onChange={(e) => updateForm("paymentRef", e.target.value)}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    Jumlah Dibayar
-                  </Label>
-                  <Input
-                    id="amountPaid"
-                    placeholder="cth: 26799000"
-                    value={form.amountPaid}
-                    onChange={(e) => updateForm("amountPaid", formatInputCurrency(e.target.value))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="discount" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    Diskon (Rp)
-                  </Label>
-                  <Input
-                    id="discount"
-                    placeholder="0"
-                    value={form.discountAmount}
-                    onChange={(e) => updateForm("discountAmount", formatInputCurrency(e.target.value))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="shipping" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                    Ongkos Kirim (Rp)
-                  </Label>
-                  <Input
-                    id="shipping"
-                    placeholder="0"
-                    value={form.shippingCost}
-                    onChange={(e) => updateForm("shippingCost", formatInputCurrency(e.target.value))}
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Photo uploads */}
-          <Card className="mb-4">
-            <CardHeader className="flex flex-row items-center gap-3 pb-4">
-              <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-                <ImageIcon className="w-5 h-5 text-success" />
-              </div>
-              <div>
-                <h2 className="text-subtitle font-semibold text-ink">Upload Bukti & Dokumentasi</h2>
-                <p className="text-xs text-muted-foreground">Foto bukti pembayaran & dokumentasi barang</p>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <PhotoUploadBox
-                  label="Bukti Pembayaran"
-                  hint="Klik atau drag foto bukti transfer"
-                  icon={<Upload className="w-5 h-5 text-primary" />}
-                  value={form.paymentProofUrl}
-                  onChange={(file) => handleFileUpload("payment", file)}
-                  onRemove={() => updateForm("paymentProofUrl", "")}
-                />
-                <PhotoUploadBox
-                  label="Dokumentasi Barang"
-                  hint="Foto barang saat diserahkan"
-                  icon={<ImageIcon className="w-5 h-5 text-primary" />}
-                  value={form.documentationUrls[0]}
-                  onChange={(file) => handleFileUpload("doc", file)}
-                  onRemove={() => setForm((p) => ({ ...p, documentationUrls: [] }))}
+                <Input
+                  id="paymentRef"
+                  placeholder="cth: TRF-987654"
+                  value={form.paymentRef}
+                  onChange={(e) => updateForm("paymentRef", e.target.value)}
+                  className="font-mono"
                 />
               </div>
-            </CardContent>
-          </Card>
+              <div className="space-y-1.5">
+                <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  Jumlah Dibayar
+                </Label>
+                <Input
+                  id="amountPaid"
+                  placeholder="cth: 26799000"
+                  value={form.amountPaid}
+                  onChange={(e) => updateForm("amountPaid", formatInputCurrency(e.target.value))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="discount" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  Diskon (Rp)
+                </Label>
+                <Input
+                  id="discount"
+                  placeholder="0"
+                  value={form.discountAmount}
+                  onChange={(e) => updateForm("discountAmount", formatInputCurrency(e.target.value))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="shipping" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  Ongkos Kirim (Rp)
+                </Label>
+                <Input
+                  id="shipping"
+                  placeholder="0"
+                  value={form.shippingCost}
+                  onChange={(e) => updateForm("shippingCost", formatInputCurrency(e.target.value))}
+                />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
-          <div className="flex justify-between">
-            <Button variant="outline" onClick={goPrev} className="gap-2">
-              <ChevronLeft className="w-4 h-4" /> Kembali
-            </Button>
-            <Button onClick={goNext} className="gap-2">
-              Lanjut: Ringkasan <ChevronRight className="w-4 h-4" />
-            </Button>
+        {/* ─── Bukti pembayaran & dokumentasi ────────────────────────────── */}
+        <Card className="mb-4">
+          <CardHeader className="flex flex-row items-center gap-3 pb-4">
+            <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
+              <ImageIcon className="w-5 h-5 text-success" />
+            </div>
+            <div>
+              <h2 className="text-subtitle font-semibold text-ink">Upload Bukti & Dokumentasi</h2>
+              <p className="text-xs text-muted-foreground">Foto bukti pembayaran & dokumentasi barang</p>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <PhotoUploadBox
+                label="Bukti Pembayaran"
+                hint="Klik atau drag foto bukti transfer"
+                icon={<Upload className="w-5 h-5 text-primary" />}
+                value={form.paymentProofUrl}
+                onChange={(file) => handleFileUpload("payment", file)}
+                onRemove={() => updateForm("paymentProofUrl", "")}
+              />
+              <PhotoUploadBox
+                label="Dokumentasi Barang"
+                hint="Foto barang saat diserahkan"
+                icon={<ImageIcon className="w-5 h-5 text-primary" />}
+                value={form.documentationUrls[0]}
+                onChange={(file) => handleFileUpload("doc", file)}
+                onRemove={() => setForm((p) => ({ ...p, documentationUrls: [] }))}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Preview invoice di sisi kanan: ikut berubah saat form diisi */}
+      <InvoicePreview
+        invoice={draftInvoice}
+        submitting={submitting}
+        onSubmit={handleSubmit}
+      />
+    </div>
+  );
+}
+
+/**
+ * Preview dokumen invoice (A4) di kolom kanan. Dokumen aslinya lebar 794px,
+ * jadi diperkecil dengan transform supaya muat di kolom sempit.
+ */
+function InvoicePreview({
+  invoice,
+  submitting,
+  onSubmit,
+}: {
+  invoice: InvoiceView;
+  submitting: boolean;
+  onSubmit: () => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(470 / 794);
+  const [docHeight, setDocHeight] = useState(0);
+
+  // Skala mengikuti lebar kolom, jadi preview pas di layar besar maupun kecil.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const update = () =>
+      setScale(Math.min(1, Math.max(0.3, (el.clientWidth - 24) / 794)));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = docRef.current;
+    if (!el) return;
+    const update = () => setDocHeight(el.scrollHeight);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <div ref={wrapRef}>
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-muted-foreground">
+            Preview Invoice
+          </p>
+          <Badge variant="outline" className="text-[10px] font-bold uppercase tracking-wide">
+            Draft
+          </Badge>
+        </div>
+        <div
+          className="relative overflow-hidden rounded-xl border border-border bg-gray-100"
+          style={{ height: docHeight * scale + 24 }}
+        >
+          <div
+            ref={docRef}
+            className="origin-top-left absolute left-3 top-3"
+            style={{ transform: `scale(${scale})`, width: 794 }}
+          >
+            <InvoiceDocumentA4 invoice={invoice} />
           </div>
-        </>
-      )}
+        </div>
+      </div>
 
-      {/* ─── STEP 4: Summary ──────────────────────────────────────────────── */}
-      {step === 4 && (
-        <>
-          <Card className="mb-4">
-            <CardHeader className="flex flex-row items-center gap-3 pb-4">
-              <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-                <Receipt className="w-5 h-5 text-success" />
-              </div>
-              <div>
-                <h2 className="text-subtitle font-semibold text-ink">Ringkasan Invoice</h2>
-                <p className="text-xs text-muted-foreground">Periksa kembali sebelum membuat invoice</p>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {/* Info grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">
-                    Info Pelanggan
-                  </p>
-                  <p className="text-base font-bold text-foreground">{form.customerName || "—"}</p>
-                  <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
-                    {form.customerPhone && <>Telp: {form.customerPhone}<br /></>}
-                    {form.customerEmail && <>Email: {form.customerEmail}<br /></>}
-                    {form.customerAddress && <>{form.customerAddress}</>}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">
-                    Info Pembayaran
-                  </p>
-                  <div className="space-y-1 text-sm">
-                    <p>
-                      <span className="text-muted-foreground">Metode: </span>
-                      <span className="font-semibold capitalize">{form.paymentMethod.replace(/_/g, " ")}</span>
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Referensi: </span>
-                      <span className="font-semibold font-mono text-xs">{form.paymentRef || "—"}</span>
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Dibayar: </span>
-                      <span className="font-bold text-success">
-                        {form.amountPaid ? formatCurrency(parseCurrency(form.amountPaid)) : "—"}
-                      </span>
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Bukti: </span>
-                      <span className={cn("font-semibold", form.paymentProofUrl ? "text-success" : "text-muted-foreground")}>
-                        {form.paymentProofUrl ? "✓ Terupload" : "— belum upload"}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Items */}
-              <div className="mb-6">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">
-                  Item yang Dibeli ({invoiceItems.length})
-                </p>
-                <div className="divide-y divide-border/50 border-y border-border">
-                  {invoiceItems.map((item) => (
-                    <div key={item.id} className="flex justify-between py-2.5 px-1">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">{item.itemName}</p>
-                        {item.imei && (
-                          <p className="text-xs font-mono text-muted-foreground mt-0.5">IMEI: {item.imei}</p>
-                        )}
-                        {item.isAccessory && item.quantity > 1 && (
-                          <p className="text-xs text-muted-foreground">× {item.quantity}</p>
-                        )}
-                      </div>
-                      <div className="text-right font-bold text-foreground shrink-0 ml-4">
-                        {formatCurrency(item.unitPrice * item.quantity)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Summary panel */}
-              <div className="bg-muted rounded-xl p-4 border border-border">
-                <div className="space-y-2">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground font-semibold">Subtotal</span>
-                    <span className="font-semibold tabular-nums">{formatCurrency(subtotal)}</span>
-                  </div>
-                  {discount > 0 && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground font-semibold">Diskon</span>
-                      <span className="font-semibold text-primary tabular-nums">(-) {formatCurrency(discount)}</span>
-                    </div>
-                  )}
-                  {shipping > 0 && (
-                    <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground font-semibold">Ongkos Kirim</span>
-                      <span className="font-semibold tabular-nums">{formatCurrency(shipping)}</span>
-                    </div>
-                  )}
-                  <div className="flex justify-between border-t-2 border-foreground pt-2 mt-1">
-                    <span className="text-sm font-bold uppercase text-foreground font-heading">Total</span>
-                    <span className="text-lg font-black tabular-nums font-heading">{formatCurrency(total)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm pt-1 border-t border-border/50">
-                    <span className="text-muted-foreground font-semibold">Sudah Dibayar</span>
-                    <span className="font-bold text-success tabular-nums">
-                      {form.amountPaid ? formatCurrency(amountPaid) : "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="font-bold text-foreground">Sisa Saldo</span>
-                    <span className={cn("font-bold tabular-nums", balanceDue > 0 ? "text-destructive" : "text-success")}>
-                      {formatCurrency(Math.max(0, balanceDue))}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <div className="flex justify-between">
-            <Button variant="outline" onClick={goPrev} className="gap-2">
-              <ChevronLeft className="w-4 h-4" /> Kembali
-            </Button>
-            <Button
-              onClick={handleSubmit}
-              disabled={submitting}
-              className="gap-2"
-              size="lg"
-            >
+      {/* Ringkasan + tombol simpan, menempel di bawah layar */}
+      <div className="lg:sticky lg:bottom-4">
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Total Invoice
+              </span>
+              <span className="text-xl font-black font-heading tabular-nums text-foreground">
+                {formatCurrency(invoice.total)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {invoice.items.length} item ·{" "}
+                {invoice.paymentStatus === "lunas" ? "Lunas" : "Piutang"}
+              </span>
+              <span
+                className={cn(
+                  "font-bold tabular-nums",
+                  invoice.balanceDue > 0 ? "text-destructive" : "text-success",
+                )}
+              >
+                Sisa {formatCurrency(Math.max(0, invoice.balanceDue))}
+              </span>
+            </div>
+            <Button onClick={onSubmit} disabled={submitting} size="lg" className="w-full gap-2">
               {submitting ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -1112,9 +1136,9 @@ export default function PenjualanCreatePage() {
               )}
               {submitting ? "Membuat Invoice..." : "Konfirmasi & Buat Invoice"}
             </Button>
-          </div>
-        </>
-      )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

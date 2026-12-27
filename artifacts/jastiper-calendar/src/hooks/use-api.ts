@@ -520,6 +520,8 @@ export const api = {
     return fetchApi(`/invoices${query.toString() ? `?${query}` : ""}`);
   },
   getInvoice: (id: number) => fetchApi(`/invoices/${id}`),
+  getInvoiceCustomers: () => fetchApi("/invoices/customers"),
+  getSellableUnits: () => fetchApi("/costs/sellable"),
   createInvoice: (data: Record<string, unknown>) =>
     fetchApi("/invoices", { method: "POST", body: JSON.stringify(data) }),
   updateInvoice: (id: number, data: Record<string, unknown>) =>
@@ -1026,6 +1028,43 @@ export function useInvoice(id: number) {
     queryKey: ["invoice", id],
     queryFn: () => api.getInvoice(id) as Promise<{ invoice: Invoice }>,
     enabled: !!id,
+  });
+}
+
+/** Nama pelanggan yang sudah pernah dipakai di invoice sebelumnya. */
+export interface InvoiceCustomer {
+  name: string;
+  phone: string | null;
+  address: string | null;
+  count: number;
+  lastUsed: string;
+}
+
+/** Unit yang bisa dijual di invoice (item modal unit dari tiap batch). */
+export interface SellableUnit {
+  id: number;
+  batchId: number;
+  itemName: string;
+  amount: number;
+  quantity: number;
+  imei: string | null;
+  color: string | null;
+  batchName: string | null;
+  batchCode: string | null;
+  departureDate: string | null;
+}
+
+export function useInvoiceCustomers() {
+  return useQuery({
+    queryKey: ["invoices", "customers"],
+    queryFn: () => api.getInvoiceCustomers() as Promise<{ customers: InvoiceCustomer[] }>,
+  });
+}
+
+export function useSellableUnits() {
+  return useQuery({
+    queryKey: ["costs", "sellable"],
+    queryFn: () => api.getSellableUnits() as Promise<{ units: SellableUnit[] }>,
   });
 }
 

@@ -41,6 +41,11 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useInvoices, useDeleteInvoice, useBatches } from "@/hooks/use-api";
+import {
+  InvoiceDocumentA4,
+  downloadInvoicePdf,
+  type InvoiceView,
+} from "@/lib/invoice-document";
 import { cn } from "@/lib/utils";
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
@@ -115,7 +120,53 @@ function InvoiceListTab() {
   const [detailInvoice, setDetailInvoice] = useState<any>(null);
 
   const { data, isLoading } = useInvoices();
+  const { data: batchesData } = useBatches();
   const deleteInvoice = useDeleteInvoice();
+
+  /** Batch code untuk invoice, biar invoice jelas berasal batch mana. */
+  const batchCodeOf = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const b of (batchesData?.batches ?? []) as any[]) {
+      map.set(b.id, b.batchCode || b.batchName || "");
+    }
+    return map;
+  }, [batchesData]);
+
+  /** Susun data invoice untuk dokumen A4 + PDF. */
+  const invoiceView = useMemo<InvoiceView | null>(() => {
+    if (!detailInvoice) return null;
+    const inv = detailInvoice as any;
+    return {
+      invoiceNumber: inv.invoiceNumber,
+      invoiceDate: inv.invoiceDate,
+      createdAt: inv.createdAt,
+      customerName: inv.customerName,
+      customerPhone: inv.customerPhone,
+      customerEmail: inv.customerEmail,
+      customerAddress: inv.customerAddress,
+      subtotal: inv.subtotal || 0,
+      discountAmount: inv.discountAmount || 0,
+      shippingCost: inv.shippingCost || 0,
+      total: inv.total || 0,
+      amountPaid: inv.amountPaid || 0,
+      balanceDue: inv.balanceDue || 0,
+      paymentMethod: inv.paymentMethod,
+      paymentReference: inv.paymentReference,
+      paymentStatus: inv.paymentStatus,
+      channel: inv.channel,
+      notes: inv.notes,
+      batchCode: inv.batchId ? batchCodeOf.get(inv.batchId) : undefined,
+      items: (inv.items ?? []).map((item: any) => ({
+        itemName: item.itemName,
+        imei: item.imei,
+        color: item.color,
+        storage: item.storage,
+        quantity: item.quantity ?? 1,
+        unitPrice: item.unitPrice ?? 0,
+        isAccessory: item.isAccessory,
+      })),
+    };
+  }, [detailInvoice, batchCodeOf]);
 
   // Filter invoices
   const filteredInvoices = useMemo(() => {
@@ -509,101 +560,27 @@ function InvoiceListTab() {
 
       {/* Invoice detail dialog */}
       <Dialog open={!!detailInvoice} onOpenChange={() => setDetailInvoice(null)}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle className="font-heading">
               Invoice {detailInvoice?.invoiceNumber}
             </DialogTitle>
           </DialogHeader>
-          {detailInvoice && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Pelanggan</p>
-                  <p className="font-semibold">{detailInvoice.customerName}</p>
-                  {detailInvoice.customerPhone && <p className="text-xs text-muted-foreground">{detailInvoice.customerPhone}</p>}
-                  {detailInvoice.customerAddress && <p className="text-xs text-muted-foreground mt-1">{detailInvoice.customerAddress}</p>}
-                </div>
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-1">Tanggal</p>
-                  <p className="text-sm font-semibold">{formatDate(detailInvoice.invoiceDate || detailInvoice.createdAt)}</p>
-                  {detailInvoice.paymentMethod && (
-                    <p className="text-xs text-muted-foreground capitalize mt-1">
-                      {detailInvoice.paymentMethod.replace(/_/g, " ")}
-                    </p>
-                  )}
-                  {detailInvoice.paymentReference && (
-                    <p className="text-xs font-mono text-muted-foreground">{detailInvoice.paymentReference}</p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Item</p>
-                <div className="space-y-1.5">
-                  {(detailInvoice.items || []).map((item: any, idx: number) => (
-                    <div key={idx} className="flex justify-between text-sm border-b border-border/50 pb-1.5">
-                      <div>
-                        <p className="font-semibold">{item.itemName}</p>
-                        {item.imei && <p className="text-[10px] font-mono text-muted-foreground">IMEI: {item.imei}</p>}
-                      </div>
-                      <div className="text-right shrink-0 ml-4">
-                        <p className="font-bold tabular-nums">{formatCurrency(item.unitPrice * item.quantity)}</p>
-                        {item.quantity > 1 && <p className="text-[10px] text-muted-foreground">× {item.quantity}</p>}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-muted rounded-lg p-3 space-y-1.5">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(detailInvoice.subtotal)}</span>
-                </div>
-                {detailInvoice.discountAmount > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Diskon</span>
-                    <span className="font-semibold text-primary tabular-nums">(-) {formatCurrency(detailInvoice.discountAmount)}</span>
-                  </div>
-                )}
-                {detailInvoice.shippingCost > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Ongkos Kirim</span>
-                    <span className="font-semibold tabular-nums">{formatCurrency(detailInvoice.shippingCost)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-t border-border pt-1.5">
-                  <span className="font-bold font-heading">Total</span>
-                  <span className="font-black tabular-nums font-heading">{formatCurrency(detailInvoice.total)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Dibayar</span>
-                  <span className="font-bold text-success tabular-nums">{formatCurrency(detailInvoice.amountPaid)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="font-bold">Sisa</span>
-                  <span className={cn("font-bold tabular-nums", (detailInvoice.balanceDue || 0) > 0 ? "text-destructive" : "text-muted-foreground")}>
-                    {formatCurrency(detailInvoice.balanceDue || 0)}
-                  </span>
-                </div>
-              </div>
-
-              {detailInvoice.paymentProofUrl && (
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">Bukti Pembayaran</p>
-                  <img
-                    src={detailInvoice.paymentProofUrl}
-                    alt="Bukti Pembayaran"
-                    className="w-full max-h-48 object-contain rounded-lg border border-border"
-                  />
-                </div>
-              )}
+          {invoiceView && (
+            <div className="max-h-[70vh] overflow-y-auto rounded-lg bg-gray-100 p-4">
+              <InvoiceDocumentA4 invoice={invoiceView} />
             </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setDetailInvoice(null)}>Tutup</Button>
-            <Button onClick={() => {/* TODO: download PDF */}} className="gap-2">
+            <Button
+              onClick={() => {
+                if (!invoiceView) return;
+                downloadInvoicePdf(invoiceView);
+                toast({ title: "PDF invoice diunduh" });
+              }}
+              className="gap-2"
+            >
               <Download className="w-4 h-4" />
               Download PDF
             </Button>

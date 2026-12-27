@@ -117,6 +117,54 @@ router.get("/", async (req, res): Promise<void> => {
   }
 });
 
+// GET /api/invoices/customers - daftar nama pelanggan yang sudah tersimpan
+// dari invoice sebelumnya, supaya form invoice bisaoffer nama lama.
+router.get("/customers", async (req, res): Promise<void> => {
+  try {
+    const rows = await db
+      .select({
+        name: invoicesTable.customerName,
+        phone: invoicesTable.customerPhone,
+        address: invoicesTable.customerAddress,
+        invoiceDate: invoicesTable.invoiceDate,
+        createdAt: invoicesTable.createdAt,
+      })
+      .from(invoicesTable);
+
+    const map = new Map<
+      string,
+      { name: string; phone: string | null; address: string | null; count: number; lastUsed: string }
+    >();
+
+    for (const row of rows) {
+      const name = (row.name || "").trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const lastUsed = String(row.invoiceDate || row.createdAt || "");
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, { name, phone: row.phone, address: row.address, count: 1, lastUsed });
+        continue;
+      }
+      prev.count += 1;
+      // Kontak diambil dari pemakaian terakhir.
+      if (lastUsed >= prev.lastUsed) {
+        prev.lastUsed = lastUsed;
+        if (row.phone) prev.phone = row.phone;
+        if (row.address) prev.address = row.address;
+      }
+    }
+
+    const customers = [...map.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+    );
+    res.json({ customers });
+  } catch (err) {
+    req.log.error({ err }, "Failed to list invoice customers");
+    res.status(500).json({ error: "Failed to list invoice customers" });
+  }
+});
+
 // GET /api/invoices/:id - Get single invoice with items
 router.get("/:id", async (req, res): Promise<void> => {
   try {
@@ -145,7 +193,8 @@ router.post("/", async (req, res): Promise<void> => {
 
     const invoiceNumber = generateInvoiceNumber();
     const invoiceDate = parsed.data.invoiceDate || new Date().toISOString().split("T")[0];
-    const paidAt = parsed.data.paymentStatus === "lunas" ? new Date().toISOString() : null;
+    // Kolom paidAt bertipe timestamp, jadi harus lewat Date (bukan string ISO).
+    const paidAt = parsed.data.paymentStatus === "lunas" ? new Date() : null;
 
     const [invoice] = await db
       .insert(invoicesTable)
@@ -232,7 +281,7 @@ router.patch("/:id", async (req, res): Promise<void> => {
         paymentReference: body.paymentReference,
         paymentStatus: body.paymentStatus,
         notes: body.notes,
-        paidAt: body.paymentStatus === "lunas" ? new Date().toISOString() : null,
+        paidAt: body.paymentStatus === "lunas" ? new Date() : null,
       })
       .where(eq(invoicesTable.id, id))
       .returning();

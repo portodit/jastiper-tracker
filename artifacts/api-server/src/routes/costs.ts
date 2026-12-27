@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, costItemsTable, unitsTable, jastiperBatchesTable, jastiperCompanionsTable } from "@workspace/db";
-import { eq, and, ne } from "drizzle-orm";
+import { eq, and, ne, desc } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
 import { isOfficer } from "../middleware/officer-scope";
 import { z } from "zod";
@@ -88,6 +88,35 @@ router.get("/", async (req, res): Promise<void> => {
   } catch (err) {
     req.log.error({ err }, "Failed to list costs");
     res.status(500).json({ error: "Failed to list costs" });
+  }
+});
+
+// GET /api/costs/sellable - unit yang bisa dijual invoice: semua item biaya
+// kategori "unit" dari semua batch, lengkap dengan IMEI, warna, dan harga batch.
+router.get("/sellable", async (req, res): Promise<void> => {
+  try {
+    const rows = await db
+      .select({
+        id: costItemsTable.id,
+        batchId: costItemsTable.batchId,
+        itemName: costItemsTable.itemName,
+        amount: costItemsTable.amount,
+        quantity: costItemsTable.quantity,
+        imei: costItemsTable.imei,
+        color: costItemsTable.color,
+        batchName: jastiperBatchesTable.batchName,
+        batchCode: jastiperBatchesTable.batchCode,
+        departureDate: jastiperBatchesTable.departureDate,
+      })
+      .from(costItemsTable)
+      .innerJoin(jastiperBatchesTable, eq(costItemsTable.batchId, jastiperBatchesTable.id))
+      .where(eq(costItemsTable.category, "unit"))
+      .orderBy(desc(jastiperBatchesTable.departureDate), desc(costItemsTable.id));
+
+    res.json({ units: rows });
+  } catch (err) {
+    req.log.error({ err }, "Failed to list sellable units");
+    res.status(500).json({ error: "Failed to list sellable units" });
   }
 });
 
