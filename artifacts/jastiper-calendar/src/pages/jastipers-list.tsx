@@ -80,6 +80,12 @@ type ScopedSummary = {
   stats: ScopedStats;
 };
 
+/** Satu batch dengan pemiliknya, untuk daftar batch tanpa dikelompokkan. */
+type FlatBatch = {
+  profile: JastiperSummary["profile"];
+  batch: SummaryBatch;
+};
+
 /** Kunci periode "YYYY-MM" dari tanggal batch, tanpa terpengaruh zona waktu. */
 const periodKeyOf = (value?: string | null): string | null => {
   if (!value) return null;
@@ -613,6 +619,264 @@ function JastiperRow({ summary, onDelete, isSensorMode, isOfficer }: {
   );
 }
 
+/**
+ * Daftar batch tanpa dikelompokkan per jastiper: satu baris per batch.
+ * Tabel untuk layar lebar, kartu untuk layar kecil.
+ */
+function BatchFlatList({
+  rows,
+  isSensorMode,
+  isOfficer,
+}: {
+  rows: FlatBatch[];
+  isSensorMode: boolean;
+  isOfficer: boolean;
+}) {
+  const maskName = (name: string) =>
+    isSensorMode
+      ? name.charAt(0) + "*".repeat(Math.max(0, name.length - 1)).substring(0, 5)
+      : name;
+  const maskValue = (value: string) => (isSensorMode ? "Rp ***" : value);
+
+  const tanggal = (value?: string | null) =>
+    value ? format(new Date(value), "dd MMM yyyy", { locale: localeId }) : "-";
+
+  return (
+    <>
+      {/* Layar lebar: tabel */}
+      <div className="hidden md:block bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <table className="w-full">
+          <thead>
+            <tr className="bg-gray-50 border-b border-gray-200">
+              <th className="text-left px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Batch
+              </th>
+              <th className="text-left px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Jastiper
+              </th>
+              <th className="text-left px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Negara
+              </th>
+              <th className="text-left px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Periode
+              </th>
+              <th className="text-right px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Unit
+              </th>
+              {!isOfficer && (
+                <>
+                  <th className="text-right px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                    Modal
+                  </th>
+                  <th className="text-right px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                    Profit
+                  </th>
+                </>
+              )}
+              <th className="text-left px-4 py-3 text-[10px] font-extrabold uppercase tracking-widest text-gray-500">
+                Status
+              </th>
+              <th className="px-2 py-3" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ profile, batch }) => {
+              const finance = batch.finance;
+              const completed = isDone(batch);
+              const quota = batch.totalUnit || 0;
+              const filled = finance.totalUnits || 0;
+              const leftover = quota > filled ? quota - filled : 0;
+              const code = batch.batchCode?.trim() || batch.batchName?.trim() || "Batch";
+              const seq = batchSeq(batch.batchCode);
+
+              return (
+                <tr
+                  key={batch.id}
+                  className="border-b border-gray-100 last:border-b-0 hover:bg-gray-50/70 transition-colors"
+                >
+                  <td className="px-4 py-3">
+                    <Link
+                      href={`/batch/${seq}`}
+                      className="font-extrabold uppercase tracking-tight text-slate-950 hover:text-blue-700"
+                    >
+                      {code}
+                    </Link>
+                    {batch.batchName?.trim() && batch.batchName.trim() !== code && (
+                      <p className="text-[11px] font-semibold text-gray-500 mt-0.5 truncate">
+                        {batch.batchName}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <p className="font-bold text-slate-800 truncate" title={maskName(profile.name)}>
+                      {maskName(profile.name)}
+                    </p>
+                    <p className="text-[11px] font-semibold text-gray-500 mt-0.5 truncate">
+                      {batch.pax || 1} pax
+                    </p>
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600">
+                      <CountryFlag country={batch.country} className="w-5 h-3.5" />
+                      {batch.country || "-"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <p className="text-xs font-bold text-slate-700 whitespace-nowrap">
+                      {tanggal(batch.departureDate)} → {tanggal(batch.returnDate)}
+                    </p>
+                    <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
+                      {batch.totalDays || 0} hari
+                    </p>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <p className="text-sm font-extrabold text-slate-950 tabular-nums whitespace-nowrap">
+                      {leftover > 0 ? `${filled}/${quota}` : `${filled}`}
+                    </p>
+                    {leftover > 0 && (
+                      <p className="text-[11px] font-semibold text-gray-500 mt-0.5">
+                        sisa {leftover}
+                      </p>
+                    )}
+                  </td>
+                  {!isOfficer && (
+                    <>
+                      <td className="px-4 py-3 text-right text-sm font-bold text-slate-800 tabular-nums whitespace-nowrap">
+                        {maskValue(formatCurrency(finance.totalModal))}
+                      </td>
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-right text-sm font-extrabold tabular-nums whitespace-nowrap",
+                          finance.profit > 0 ? "text-emerald-700" : "text-red-600",
+                        )}
+                      >
+                        {finance.profit > 0 ? "+" : ""}
+                        {maskValue(formatCurrency(finance.profit))}
+                      </td>
+                    </>
+                  )}
+                  <td className="px-4 py-3">
+                    <Badge
+                      className={cn(
+                        "border-none text-[10px] font-bold px-2.5 py-1 uppercase tracking-wide",
+                        completed ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700",
+                      )}
+                    >
+                      {batch.status}
+                    </Badge>
+                  </td>
+                  <td className="px-2 py-3 text-right">
+                    <Link
+                      href={`/batch/${seq}`}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-xl text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                      aria-label={`Buka ${code}`}
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Layar kecil: kartu */}
+      <div className="md:hidden space-y-3">
+        {rows.map(({ profile, batch }) => {
+          const finance = batch.finance;
+          const completed = isDone(batch);
+          const quota = batch.totalUnit || 0;
+          const filled = finance.totalUnits || 0;
+          const leftover = quota > filled ? quota - filled : 0;
+          const code = batch.batchCode?.trim() || batch.batchName?.trim() || "Batch";
+          const seq = batchSeq(batch.batchCode);
+
+          return (
+            <Link key={batch.id} href={`/batch/${seq}`}>
+              <div
+                className={cn(
+                  "bg-white rounded-2xl border p-4 shadow-sm transition-all",
+                  completed
+                    ? "border-emerald-200 hover:border-emerald-300"
+                    : "border-gray-200 hover:border-blue-300",
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-extrabold uppercase tracking-tight text-slate-950 text-base truncate">
+                      {code}
+                    </p>
+                    <p className="text-[11px] font-semibold text-gray-500 mt-0.5 truncate">
+                      {maskName(profile.name)} · {batch.country || "-"} · {batch.pax || 1} pax
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <CountryFlag country={batch.country} className="w-6 h-4" />
+                    <Badge
+                      className={cn(
+                        "border-none text-[10px] font-bold px-2.5 py-1 uppercase tracking-wide",
+                        completed ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700",
+                      )}
+                    >
+                      {batch.status}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                      Periode
+                    </p>
+                    <p className="text-xs font-bold text-slate-700 mt-1">
+                      {tanggal(batch.departureDate)} → {tanggal(batch.returnDate)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                      Unit
+                    </p>
+                    <p className="text-sm font-extrabold text-slate-950 tabular-nums mt-1">
+                      {leftover > 0 ? `${filled}/${quota}` : `${filled}`}
+                    </p>
+                  </div>
+                  {!isOfficer && (
+                    <>
+                      <div>
+                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                          Modal
+                        </p>
+                        <p className="text-xs font-bold text-slate-800 tabular-nums mt-1">
+                          {maskValue(formatCurrency(finance.totalModal))}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest">
+                          Profit
+                        </p>
+                        <p
+                          className={cn(
+                            "text-xs font-extrabold tabular-nums mt-1",
+                            finance.profit > 0 ? "text-emerald-700" : "text-red-600",
+                          )}
+                        >
+                          {finance.profit > 0 ? "+" : ""}
+                          {maskValue(formatCurrency(finance.profit))}
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 export default function JastipersList() {
   const [search, setSearch] = useState("");
   const [batchStatus, setBatchStatus] = useState<BatchStatus>("all");
@@ -620,6 +884,8 @@ export default function JastipersList() {
   const [country, setCountry] = useState("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isSensorMode, setIsSensorMode] = useState(false);
+  /** Tampilan daftar: dikelompokkan per jastiper, atau langsung daftar batch. */
+  const [view, setView] = useState<"jastiper" | "batch">("jastiper");
   /** Label kartu statistik yang sedang dibuka rinciannya. */
   const [detailKey, setDetailKey] = useState<string | null>(null);
 
@@ -714,6 +980,36 @@ export default function JastipersList() {
       }
       return true;
     });
+  }, [scoped, search, batchStatus]);
+
+  /**
+   * Daftar batch datar: semua batch yang lolos filter, satu baris per batch
+   * (bukan per jastiper). Pencarian & status dihitung per batch.
+   */
+  const flatBatches = useMemo<FlatBatch[]>(() => {
+    const q = search.toLowerCase().trim();
+    const rows: FlatBatch[] = [];
+    for (const s of scoped) {
+      for (const b of s.batches) {
+        if (batchStatus === "ongoing" && isDone(b)) continue;
+        if (batchStatus === "completed" && !isDone(b)) continue;
+        if (q) {
+          const haystack = [s.profile.name, b.batchCode ?? "", b.batchName ?? ""]
+            .join(" ")
+            .toLowerCase();
+          if (!haystack.includes(q)) continue;
+        }
+        rows.push({ profile: s.profile, batch: b });
+      }
+    }
+    // Batch terbaru (berangkat paling akhir) di atas.
+    rows.sort((a, b) => {
+      const tglA = a.batch.departureDate || "";
+      const tglB = b.batch.departureDate || "";
+      if (tglA !== tglB) return tglB.localeCompare(tglA);
+      return (b.batch.id ?? 0) - (a.batch.id ?? 0);
+    });
+    return rows;
   }, [scoped, search, batchStatus]);
 
   // Global stats
@@ -1183,6 +1479,27 @@ export default function JastipersList() {
           </p>
         </div>
         <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          {/* Tampilan daftar: per jastiper atau langsung daftar batch */}
+          <div className="inline-flex items-center gap-1 rounded-full bg-gray-100 p-1">
+            {([
+              { value: "jastiper" as const, label: "Per Jastiper", icon: Users },
+              { value: "batch" as const, label: "Per Batch", icon: Package },
+            ]).map((v) => (
+              <button
+                key={v.value}
+                onClick={() => setView(v.value)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 sm:px-4 py-2 text-[10px] font-bold uppercase tracking-widest transition-all",
+                  view === v.value
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-gray-600 hover:text-gray-900",
+                )}
+              >
+                <v.icon className="w-3.5 h-3.5" />
+                {v.label}
+              </button>
+            ))}
+          </div>
           <Button
             variant={isSensorMode ? "default" : "outline"}
             size="sm"
@@ -1330,7 +1647,9 @@ export default function JastipersList() {
       {/* Result count */}
       <div className="flex items-center justify-between">
         <p className="text-xs sm:text-sm font-bold text-gray-500 uppercase tracking-widest">
-          Menampilkan {filtered.length} dari {totalJastiper} jastiper
+          {view === "batch"
+            ? `Menampilkan ${flatBatches.length} dari ${totalBatch} batch`
+            : `Menampilkan ${filtered.length} dari ${totalJastiper} jastiper`}
           {period !== "all" ? ` · ${periodLabelOf(period)}` : ""}
           {country !== "all" ? ` · ${country}` : ""}
         </p>
@@ -1351,7 +1670,7 @@ export default function JastipersList() {
             </div>
           ))}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : (view === "batch" ? flatBatches.length : filtered.length) === 0 ? (
         <div className="py-20 sm:py-24 text-center">
           <Users className="w-14 h-14 sm:w-16 sm:h-16 text-gray-300 mx-auto mb-4" />
           <h3 className="text-xl sm:text-title font-semibold text-gray-500 uppercase tracking-tight">Tidak ada data</h3>
@@ -1359,6 +1678,12 @@ export default function JastipersList() {
             {search ? "Coba kata kunci lain" : "Tambahkan jastiper pertama"}
           </p>
         </div>
+      ) : view === "batch" ? (
+        <BatchFlatList
+          rows={flatBatches}
+          isSensorMode={isSensorMode}
+          isOfficer={isOfficer}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map((summary) => (
