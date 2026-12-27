@@ -51,10 +51,7 @@ interface FormState {
   channel: string;
   notes: string;
   paymentMethod: string;
-  paymentRef: string;
   amountPaid: string;
-  discountAmount: string;
-  shippingCost: string;
   paymentProofUrl: string;
   documentationUrls: string[];
 }
@@ -207,10 +204,7 @@ export default function PenjualanCreatePage() {
     channel: "pos",
     notes: "",
     paymentMethod: "transfer_bca",
-    paymentRef: "",
     amountPaid: "",
-    discountAmount: "0",
-    shippingCost: "0",
     paymentProofUrl: "",
     documentationUrls: [],
   });
@@ -316,9 +310,7 @@ export default function PenjualanCreatePage() {
     () => invoiceItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
     [invoiceItems]
   );
-  const discount = parseCurrency(form.discountAmount);
-  const shipping = parseCurrency(form.shippingCost);
-  const total = subtotal - discount + shipping;
+  const total = subtotal;
   const amountPaid = parseCurrency(form.amountPaid);
   const balanceDue = total - amountPaid;
 
@@ -331,8 +323,8 @@ export default function PenjualanCreatePage() {
       customerPhone: form.customerPhone || null,
       customerAddress: null,
       subtotal,
-      discountAmount: discount,
-      shippingCost: shipping,
+      discountAmount: 0,
+      shippingCost: 0,
       total,
       amountPaid,
       balanceDue,
@@ -357,8 +349,6 @@ export default function PenjualanCreatePage() {
       form.channel,
       form.notes,
       subtotal,
-      discount,
-      shipping,
       total,
       amountPaid,
       balanceDue,
@@ -370,6 +360,13 @@ export default function PenjualanCreatePage() {
   const updateForm = useCallback((field: keyof FormState, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   }, []);
+
+  // Jumlah dibayar mengikuti item yang masuk invoice, kecuali sudah diketik manual.
+  const amountPaidEdited = useRef(false);
+  useEffect(() => {
+    if (amountPaidEdited.current) return;
+    updateForm("amountPaid", formatInputCurrency(String(total)));
+  }, [total, updateForm]);
 
   /**
    * Customer: bisa dicari dari nama yang sudah tersimpan. Kalau tidak ada,
@@ -496,14 +493,12 @@ export default function PenjualanCreatePage() {
         batchId: batchIds.length === 1 ? batchIds[0] : undefined,
         sellerId: petugas?.id,
         subtotal,
-        discountAmount: discount,
-        discountCode: discount > 0 ? "DISKON" : undefined,
-        shippingCost: shipping,
+        discountAmount: 0,
+        shippingCost: 0,
         total,
         amountPaid,
         balanceDue,
         paymentMethod: form.paymentMethod,
-        paymentReference: form.paymentRef,
         paymentStatus: balanceDue > 0 ? "piutang" : "lunas",
         notes: form.notes,
         paymentProofUrl: form.paymentProofUrl,
@@ -531,12 +526,13 @@ export default function PenjualanCreatePage() {
       setForm({
         customerName: "", customerPhone: "",
         channel: "pos", notes: "",
-        paymentMethod: "transfer_bca", paymentRef: "",
-        amountPaid: "", discountAmount: "0", shippingCost: "0",
+        paymentMethod: "transfer_bca",
+        amountPaid: "",
         paymentProofUrl: "", documentationUrls: [],
       });
       setSelectedUnits(new Map());
       setCustomerQuery("");
+      amountPaidEdited.current = false;
     } catch (err) {
       const message =
         err instanceof Error
@@ -567,12 +563,13 @@ export default function PenjualanCreatePage() {
               setForm({
                 customerName: "", customerPhone: "",
                 channel: "pos", notes: "",
-                paymentMethod: "transfer_bca", paymentRef: "",
-                amountPaid: "", discountAmount: "0", shippingCost: "0",
+                paymentMethod: "transfer_bca",
+                amountPaid: "",
                 paymentProofUrl: "", documentationUrls: [],
               });
               setSelectedUnits(new Map());
               setCustomerQuery("");
+              amountPaidEdited.current = false;
             }
           }}>
             Reset
@@ -943,52 +940,22 @@ export default function PenjualanCreatePage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="paymentRef" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  No. Referensi Pembayaran
-                </Label>
-                <Input
-                  id="paymentRef"
-                  placeholder="cth: TRF-987654"
-                  value={form.paymentRef}
-                  onChange={(e) => updateForm("paymentRef", e.target.value)}
-                  className="font-mono"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Jumlah Dibayar
-                </Label>
-                <Input
-                  id="amountPaid"
-                  placeholder="cth: 26799000"
-                  value={form.amountPaid}
-                  onChange={(e) => updateForm("amountPaid", formatInputCurrency(e.target.value))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="discount" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Diskon (Rp)
-                </Label>
-                <Input
-                  id="discount"
-                  placeholder="0"
-                  value={form.discountAmount}
-                  onChange={(e) => updateForm("discountAmount", formatInputCurrency(e.target.value))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="shipping" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  Ongkos Kirim (Rp)
-                </Label>
-                <Input
-                  id="shipping"
-                  placeholder="0"
-                  value={form.shippingCost}
-                  onChange={(e) => updateForm("shippingCost", formatInputCurrency(e.target.value))}
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Jumlah Dibayar
+              </Label>
+              <Input
+                id="amountPaid"
+                placeholder="otomatis sesuai total item"
+                value={form.amountPaid}
+                onChange={(e) => {
+                  amountPaidEdited.current = true;
+                  updateForm("amountPaid", formatInputCurrency(e.target.value));
+                }}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Otomatis mengikuti total item invoice; bisa dikecilkan kalau dicicil.
+              </p>
             </div>
           </CardContent>
         </Card>
