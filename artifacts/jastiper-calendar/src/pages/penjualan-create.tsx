@@ -51,6 +51,7 @@ interface FormState {
   channel: string;
   notes: string;
   paymentMethod: string;
+  payMode: "lunas" | "cicilan";
   amountPaid: string;
   paymentProofUrl: string;
   documentationUrls: string[];
@@ -75,33 +76,6 @@ function parseCurrency(str: string): number {
 function formatInputCurrency(value: string): string {
   const num = parseCurrency(value);
   return num ? num.toLocaleString("id-ID") : "";
-}
-
-// ─── Checkbox Cell ────────────────────────────────────────────────────────────
-
-function CheckboxCell({ checked, indeterminate, onChange }: {
-  checked: boolean;
-  indeterminate?: boolean;
-  onChange: () => void;
-}) {
-  return (
-    <div
-      className={cn(
-        "w-[18px] h-[18px] border-2 rounded flex items-center justify-center cursor-pointer transition-all duration-150",
-        checked
-          ? "border-primary bg-primary"
-          : indeterminate
-            ? "border-primary bg-primary"
-            : "border-border hover:border-primary"
-      )}
-      onClick={onChange}
-    >
-      {checked && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
-      {indeterminate && !checked && (
-        <div className="w-2 h-0.5 bg-white rounded" />
-      )}
-    </div>
-  );
 }
 
 // ─── Photo Upload Box ─────────────────────────────────────────────────────────
@@ -204,6 +178,7 @@ export default function PenjualanCreatePage() {
     channel: "pos",
     notes: "",
     paymentMethod: "transfer_bca",
+    payMode: "lunas",
     amountPaid: "",
     paymentProofUrl: "",
     documentationUrls: [],
@@ -266,20 +241,23 @@ export default function PenjualanCreatePage() {
   const [unitSearch, setUnitSearch] = useState("");
   const [unitBatch, setUnitBatch] = useState("all");
 
+  /** Unit yang cocok dengan pencarian — hanya ditampilkan max 30 baris. */
   const filteredUnits = useMemo(() => {
     const q = unitSearch.toLowerCase().trim();
-    return availableUnits.filter((u) => {
-      if (unitBatch !== "all" && String(u.batchId) !== unitBatch) return false;
-      if (q) {
-        const haystack = `${u.imei} ${u.model} ${u.color}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
+    const base =
+      unitBatch === "all"
+        ? availableUnits
+        : availableUnits.filter((u) => String(u.batchId) === unitBatch);
+    const matched = q
+      ? base.filter((u) => {
+          const haystack = `${u.imei} ${u.model} ${u.color} ${u.batchCode} ${u.batchName}`.toLowerCase();
+          return haystack.includes(q);
+        })
+      : base;
+    return matched.filter((u) => !u.sold).slice(0, 30);
   }, [availableUnits, unitSearch, unitBatch]);
 
   const [selectedUnits, setSelectedUnits] = useState<Map<number, { qty: number; sellingPrice: number }>>(new Map());
-  const [selectAll, setSelectAll] = useState(false);
 
   // ─── Computed Items ───────────────────────────────────────────────────────
   const invoiceItems = useMemo<InvoiceItem[]>(() => {
@@ -311,7 +289,8 @@ export default function PenjualanCreatePage() {
     [invoiceItems]
   );
   const total = subtotal;
-  const amountPaid = parseCurrency(form.amountPaid);
+  // Lunas = dibayar penuh (tanpa input nominal); Cicilan = nominal diisi manual.
+  const amountPaid = form.payMode === "lunas" ? total : parseCurrency(form.amountPaid);
   const balanceDue = total - amountPaid;
 
   /** Invoice draf untuk preview di kolom kanan. */
@@ -360,13 +339,6 @@ export default function PenjualanCreatePage() {
   const updateForm = useCallback((field: keyof FormState, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   }, []);
-
-  // Jumlah dibayar mengikuti item yang masuk invoice, kecuali sudah diketik manual.
-  const amountPaidEdited = useRef(false);
-  useEffect(() => {
-    if (amountPaidEdited.current) return;
-    updateForm("amountPaid", formatInputCurrency(String(total)));
-  }, [total, updateForm]);
 
   /**
    * Customer: bisa dicari dari nama yang sudah tersimpan. Kalau tidak ada,
@@ -434,19 +406,6 @@ export default function PenjualanCreatePage() {
       return next;
     });
   }, []);
-
-  const toggleSelectAll = useCallback(() => {
-    if (selectAll) {
-      setSelectedUnits(new Map());
-    } else {
-      const all = new Map<number, { qty: number; sellingPrice: number }>();
-      filteredUnits
-        .filter((u) => !u.sold)
-        .forEach((u) => all.set(u.id, { qty: 1, sellingPrice: u.sellingPrice }));
-      setSelectedUnits(all);
-    }
-    setSelectAll(!selectAll);
-  }, [selectAll, filteredUnits]);
 
   const handleFileUpload = useCallback((type: "payment" | "doc", file: File) => {
     // For now, just store as data URL for preview. In production, upload to /api/invoices/upload
@@ -527,12 +486,12 @@ export default function PenjualanCreatePage() {
         customerName: "", customerPhone: "",
         channel: "pos", notes: "",
         paymentMethod: "transfer_bca",
+        payMode: "lunas",
         amountPaid: "",
         paymentProofUrl: "", documentationUrls: [],
       });
       setSelectedUnits(new Map());
       setCustomerQuery("");
-      amountPaidEdited.current = false;
     } catch (err) {
       const message =
         err instanceof Error
@@ -564,12 +523,12 @@ export default function PenjualanCreatePage() {
                 customerName: "", customerPhone: "",
                 channel: "pos", notes: "",
                 paymentMethod: "transfer_bca",
+                payMode: "lunas",
                 amountPaid: "",
                 paymentProofUrl: "", documentationUrls: [],
               });
               setSelectedUnits(new Map());
               setCustomerQuery("");
-              amountPaidEdited.current = false;
             }
           }}>
             Reset
@@ -729,14 +688,6 @@ export default function PenjualanCreatePage() {
                 </p>
               </div>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={toggleSelectAll}
-              className="text-xs"
-            >
-              {selectAll ? "Batal Pilih Semua" : "Pilih Semua"}
-            </Button>
           </CardHeader>
 
           {/* Cari IMEI + filter batch */}
@@ -765,146 +716,166 @@ export default function PenjualanCreatePage() {
             </Select>
           </div>
 
-          <div className="px-4 sm:px-6 pb-2 flex items-center justify-between">
-            <p className="text-[11px] font-semibold text-muted-foreground">
-              Menampilkan {filteredUnits.length} dari {availableUnits.length} unit
-              {unitSearch ? ` · pencarian "${unitSearch}"` : ""}
-            </p>
-            {(unitSearch || unitBatch !== "all") && (
-              <button
-                onClick={() => {
-                  setUnitSearch("");
-                  setUnitBatch("all");
-                }}
-                className="text-[11px] font-bold text-primary hover:underline"
-              >
-                Bersihkan filter
-              </button>
-            )}
-          </div>
+          {/* Unit yang sudah dipilih — ringkas, tanpa tabel panjang */}
+          {selectedUnits.size > 0 && (
+            <div className="px-4 sm:px-6 pb-3">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-2">
+                Unit dipilih ({selectedUnits.size})
+              </p>
+              <div className="space-y-2">
+                {[...selectedUnits.entries()].map(([unitId, data]) => {
+                  const unit = availableUnits.find((u) => u.id === unitId);
+                  if (!unit) return null;
+                  return (
+                    <div
+                      key={unitId}
+                      className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-foreground">
+                          {unit.model}
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {unit.batchCode || unit.batchName}
+                          {unit.imei ? ` · ${unit.imei}` : ""}
+                          {unit.color ? ` · ${unit.color}` : ""}
+                        </p>
+                      </div>
+                      <div className="w-32 shrink-0">
+                        <Input
+                          type="text"
+                          className="h-9 text-right font-semibold"
+                          value={formatInputCurrency(String(data.sellingPrice))}
+                          onChange={(e) =>
+                            updateUnitPrice(unitId, parseCurrency(e.target.value))
+                          }
+                        />
+                        <button
+                          onClick={() => updateUnitPrice(unitId, unit.batchPrice)}
+                          title="Kembalikan ke harga batch"
+                          className="mt-0.5 text-[10px] text-muted-foreground hover:text-primary transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3" /> harga batch
+                        </button>
+                      </div>
+                      <button
+                        onClick={() => toggleUnit(unitId)}
+                        title="Hapus dari invoice"
+                        className="shrink-0 text-muted-foreground hover:text-destructive transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-          <CardContent className="p-0 overflow-x-auto">
-            {availableUnits.length === 0 ? (
-              <div className="p-8 text-center">
-                <Package className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+          {/* Hasil pencarian — hanya muncul kalau ada kata kunci / filter batch */}
+          {(unitSearch.trim() || unitBatch !== "all") && (
+            <>
+              <div className="px-4 sm:px-6 pb-2 flex items-center justify-between">
+                <p className="text-[11px] font-semibold text-muted-foreground">
+                  {filteredUnits.length} unit cocok
+                  {unitSearch ? ` · "${unitSearch}"` : ""}
+                </p>
+                <button
+                  onClick={() => {
+                    setUnitSearch("");
+                    setUnitBatch("all");
+                  }}
+                  className="text-[11px] font-bold text-primary hover:underline"
+                >
+                  Bersihkan filter
+                </button>
+              </div>
+
+              <CardContent className="p-0 overflow-x-auto">
+                {availableUnits.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <Package className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                    <p className="text-sm font-semibold text-muted-foreground">
+                      Tidak ada unit tersedia
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Unit akan muncul setelah ada batch dengan unit di sistem
+                    </p>
+                  </div>
+                ) : filteredUnits.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <p className="text-sm font-semibold text-muted-foreground">
+                      Tidak ada unit yang cocok
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Ubah kata kunci IMEI atau pilih batch lain
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border">
+                        <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Batch</th>
+                        <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Model</th>
+                        <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">IMEI</th>
+                        <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Warna</th>
+                        <th className="p-3 text-right text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Harga Jual</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUnits.map((unit) => {
+                        const isSelected = selectedUnits.has(unit.id);
+                        return (
+                          <tr
+                            key={unit.id}
+                            className={cn(
+                              "border-b border-border/50 transition-colors cursor-pointer hover:bg-muted/50",
+                              isSelected && "bg-primary/5"
+                            )}
+                            onClick={() => toggleUnit(unit.id)}
+                          >
+                            <td className="p-3">
+                              <span className="text-xs font-semibold text-muted-foreground">
+                                {unit.batchName}
+                              </span>
+                              {unit.batchCode && (
+                                <span className="block text-[10px] font-bold text-muted-foreground/70">
+                                  {unit.batchCode}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 font-semibold text-foreground">{unit.model}</td>
+                            <td className="p-3 font-mono text-xs text-muted-foreground">{unit.imei || "—"}</td>
+                            <td className="p-3 text-muted-foreground">{unit.color || "—"}</td>
+                            <td className="p-3 text-right">
+                              <span className="font-semibold">{formatCurrency(unit.sellingPrice)}</span>
+                              {isSelected && (
+                                <span className="ml-2 text-[10px] font-bold text-primary">dipilih</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </CardContent>
+            </>
+          )}
+
+          {selectedUnits.size === 0 && !unitSearch.trim() && unitBatch === "all" && (
+            <CardContent className="px-4 sm:px-6">
+              <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
+                <Search className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
                 <p className="text-sm font-semibold text-muted-foreground">
-                  Tidak ada unit tersedia
+                  Ketik IMEI atau model HP untuk mencari unit
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Unit akan muncul setelah ada batch dengan unit di sistem
+                  {availableUnits.length} unit tersedia · hasil pencarian ditampilkan di sini
                 </p>
               </div>
-            ) : (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="w-10 p-3 text-left">
-                      <CheckboxCell
-                        checked={selectAll}
-                        indeterminate={selectedUnits.size > 0 && !selectAll}
-                        onChange={toggleSelectAll}
-                      />
-                    </th>
-                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Batch</th>
-                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Model</th>
-                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">IMEI</th>
-                    <th className="p-3 text-left text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Warna</th>
-                    <th className="p-3 text-right text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Harga Jual</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredUnits.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center">
-                        <p className="text-sm font-semibold text-muted-foreground">
-                          Tidak ada unit yang cocok
-                        </p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Ubah kata kunci IMEI atau pilih batch lain
-                        </p>
-                      </td>
-                    </tr>
-                  )}
-                  {filteredUnits.map((unit) => {
-                    const isSelected = selectedUnits.has(unit.id);
-                    return (
-                      <tr
-                        key={unit.id}
-                        className={cn(
-                          "border-b border-border/50 transition-colors",
-                          unit.sold
-                            ? "opacity-50"
-                            : "cursor-pointer hover:bg-muted/50",
-                          isSelected && "bg-primary/5"
-                        )}
-                        onClick={() => !unit.sold && toggleUnit(unit.id)}
-                      >
-                        <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                          {unit.sold ? (
-                            <Badge
-                              variant="outline"
-                              className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground"
-                            >
-                              Terjual
-                            </Badge>
-                          ) : (
-                            <CheckboxCell
-                              checked={isSelected}
-                              onChange={() => toggleUnit(unit.id)}
-                            />
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <span className="text-xs font-semibold text-muted-foreground">
-                            {unit.batchName}
-                          </span>
-                          {unit.batchCode && (
-                            <span className="block text-[10px] font-bold text-muted-foreground/70">
-                              {unit.batchCode}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3 font-semibold text-foreground">{unit.model}</td>
-                        <td className="p-3 font-mono text-xs text-muted-foreground">{unit.imei || "—"}</td>
-                        <td className="p-3 text-muted-foreground">{unit.color || "—"}</td>
-                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          {isSelected ? (
-                            <div className="ml-auto w-36">
-                              <Input
-                                type="text"
-                                className="text-right font-semibold"
-                                value={formatInputCurrency(
-                                  String(selectedUnits.get(unit.id)?.sellingPrice || 0),
-                                )}
-                                onChange={(e) => {
-                                  const num = parseCurrency(e.target.value);
-                                  updateUnitPrice(unit.id, num);
-                                }}
-                              />
-                              <div className="mt-1 flex items-center justify-end gap-1">
-                                <span className="text-[10px] text-muted-foreground">
-                                  Batch: {formatCurrency(unit.batchPrice)}
-                                </span>
-                                <button
-                                  onClick={() => updateUnitPrice(unit.id, unit.batchPrice)}
-                                  title="Kembalikan ke harga batch"
-                                  className="text-muted-foreground hover:text-primary transition-colors"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="font-semibold">{formatCurrency(unit.sellingPrice)}</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </CardContent>
+            </CardContent>
+          )}
         </Card>
 
         {/* ─── Pembayaran ────────────────────────────────────────────────── */}
@@ -941,22 +912,47 @@ export default function PenjualanCreatePage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                Jumlah Dibayar
+              <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                Status Pembayaran
               </Label>
-              <Input
-                id="amountPaid"
-                placeholder="otomatis sesuai total item"
-                value={form.amountPaid}
-                onChange={(e) => {
-                  amountPaidEdited.current = true;
-                  updateForm("amountPaid", formatInputCurrency(e.target.value));
-                }}
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={form.payMode === "lunas" ? "default" : "outline"}
+                  onClick={() => updateForm("payMode", "lunas")}
+                  className="h-11"
+                >
+                  <Check className="w-4 h-4" />
+                  Sudah Bayar (Lunas)
+                </Button>
+                <Button
+                  type="button"
+                  variant={form.payMode === "cicilan" ? "default" : "outline"}
+                  onClick={() => updateForm("payMode", "cicilan")}
+                  className="h-11"
+                >
+                  Belum Lunas
+                </Button>
+              </div>
               <p className="text-[11px] text-muted-foreground">
-                Otomatis mengikuti total item invoice; bisa dikecilkan kalau dicicil.
+                {form.payMode === "lunas"
+                  ? "Otomatis lunas — jumlah dibayar sama dengan total item invoice."
+                  : "Isi nominal yang sudah dibayar; sisanya jadi piutang."}
               </p>
             </div>
+            {form.payMode === "cicilan" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="amountPaid" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
+                  Jumlah Dibayar
+                </Label>
+                <Input
+                  id="amountPaid"
+                  placeholder="0"
+                  value={form.amountPaid}
+                  onChange={(e) => updateForm("amountPaid", formatInputCurrency(e.target.value))}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 
