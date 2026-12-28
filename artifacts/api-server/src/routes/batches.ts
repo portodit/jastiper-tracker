@@ -47,6 +47,8 @@ const UpdateBatchSchema = z.object({
     date: z.string(),
     notes: z.string().optional(),
     isCompleted: z.boolean().optional(),
+    companionId: z.number().nullable().optional(),
+    travelerName: z.string().optional(),
   })).optional(),
   companionIds: z.array(z.number()).optional(),
 });

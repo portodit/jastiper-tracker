@@ -18,7 +18,15 @@ export const jastiperBatchesTable = pgTable("jastiper_batches", {
   notes: text("notes"),
   // Optional events: array of {type, date, notes, isCompleted}
   // types: "kirim_hp", "hp_diterima", "pesan_hp", "sampai_indonesia", "lainnya"
-  optionalEvents: jsonb("optional_events").$type<Array<{type: string; date: string; notes?: string; isCompleted?: boolean}>>(),
+  // type "pulang_pax" = jadwal kepulangan per orang (tanggal + kota/rute sendiri)
+  optionalEvents: jsonb("optional_events").$type<Array<{
+    type: string;
+    date: string;
+    notes?: string;
+    isCompleted?: boolean;
+    companionId?: number | null;
+    travelerName?: string;
+  }>>(),
   closeReason: text("close_reason"),
   storeName: text("store_name"),
   createdBy: text("created_by"), // email akun yang membuat batch
