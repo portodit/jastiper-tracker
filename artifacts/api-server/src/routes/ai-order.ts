@@ -113,6 +113,23 @@ function parseTrip(text: string): { departure: string | null; return: string | n
       };
     }
   }
+
+  // "10 Januari - 15 Januari 2027" / "10 Januari 2027 - 15 Januari 2027"
+  const spread = text.match(
+    /(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s*(\d{4}))?\s*[-–]\s*(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s*(\d{4}))?/,
+  );
+  if (spread) {
+    const month1 = MONTHS[spread[2].slice(0, 3).toLowerCase()];
+    const month2 = MONTHS[spread[5].slice(0, 3).toLowerCase()];
+    const year = spread[3] || spread[6];
+    if (month1 && month2 && year) {
+      return {
+        departure: `${year}-${month1}-${spread[1].padStart(2, "0")}`,
+        return: `${year}-${month2}-${spread[4].padStart(2, "0")}`,
+      };
+    }
+  }
+
   const single = text.match(/(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})/);
   if (single) {
     const month = MONTHS[single[2].slice(0, 3).toLowerCase()];
@@ -123,14 +140,63 @@ function parseTrip(text: string): { departure: string | null; return: string | n
   return { departure: null, return: null };
 }
 
+/**
+ * Kata kunci yang menandai akhir sebuah nilai.
+ * Dipakai untuk memotong nama/kota yang teksnya masih menempel label berikutnya
+ * ("CC Xiaoqian china lokasi fuzhou" -> "CC Xiaoqian").
+ */
+const COUNTRY_WORDS = [
+  "china", "cina", "jepang", "japan", "malaysia", "korea", "taiwan", "indonesia", "singapura",
+];
+
+const NAME_STOP = new Set([
+  ...COUNTRY_WORDS,
+  "lokasi", "kota", "distrik", "negara", "tujuan", "tanggal", "trip", "berangkat", "pulang",
+  "kuota", "kapasitas", "unit", "pax", "orang", "metode", "pembelian", "beli", "online", "offline",
+  "store", "fee", "jastip", "dp", "dus", "ongkir", "pajak", "rmb", "kurs", "sumber", "toko",
+  "username", "instagram", "wa", "whatsapp", "batch", "dari", "untuk", "yang", "adalah",
+  "dengan", "dan", "di", "ke", "sudah", "data",
+]);
+
+const CITY_STOP = new Set([
+  ...COUNTRY_WORDS,
+  "tanggal", "trip", "berangkat", "pulang", "kuota", "kapasitas", "unit", "pax", "orang",
+  "metode", "pembelian", "fee", "jastip", "dp", "dus", "ongkir", "pajak", "rmb", "kurs",
+  "sumber", "toko", "username", "instagram", "wa", "whatsapp", "batch", "nama",
+]);
+
+/** Buang sisa label yang menempel: potong di kata kunci pertama yang ketemu. */
+function cutAtStopWords(value: string, stop: Set<string>): string {
+  const cleaned = value.replace(/^[^A-Za-z0-9]+/, "").trim();
+  const out: string[] = [];
+  for (const word of cleaned.split(/\s+/)) {
+    if (!word) continue;
+    const key = word.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (stop.has(key)) break;
+    out.push(word);
+  }
+  return out.join(" ").replace(/[\s,;:.-]+$/, "").trim();
+}
+
+/** Kota juga boleh disusul tanggal ("Fuzhou 10-20 Jan 2027") — buang ekornya. */
+function cutCity(value: string): string {
+  return cutAtStopWords(value, CITY_STOP).replace(/\s+\d.*$/, "").trim();
+}
+
+/** Isi paren yang bukan nama orang (bukan "Instagram", "default", dll). */
+const PAX_NOISE = /^(instagram|default|bisa disesuaikan|dsb|opsional|-|none|null)$/i;
+
 /** "1 orang (TEMAN 1, BUDI)" -> ["TEMAN 1", "BUDI"] */
 function parsePaxNames(text: string): string[] {
-  const inner = text.match(/\(([^)]*)\)/);
+  // Ambil paren dari baris yang menyebut pax/orang supaya "(Instagram)" tidak ikut terbaca.
+  const line = text.split(/\r?\n/).find(l => /\bpax\b|\borang\b/i.test(l)) || text;
+  const inner = line.match(/\(([^)]*)\)/);
   if (!inner) return [];
   return inner[1]
     .split(/[,;]/)
     .map(s => s.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter(s => !PAX_NOISE.test(s));
 }
 
 /** Buang keterangan dalam kurung ("Instagram", "default / bisa disesuaikan"). */
@@ -181,13 +247,105 @@ function pick(map: Map<string, string>, ...keys: string[]): string | null {
   return null;
 }
 
+/**
+ * Isi field yang masih kosong dari teks bebas (chat), bukan dari label "nama: value".
+ * Contoh: "tambahkan data namanya CC Xiaoqian china lokasi fuzhou tanggal 10 januari - 15 januari 2027"
+ * -> nama CC Xiaoqian, negara China, kota Fuzhou, trip 2027-01-10 s/d 2027-01-15.
+ */
+function freeTextFields(text: string, order: ParsedOrder): void {
+  if (!order.name) {
+    const m = text.match(/\b(?:nama\s+jastiper|namanya|nama|jastiper)\b\s*(?:adalah|adalahnya|:|=|-)?\s*([^\n]*)/i);
+    if (m) {
+      const value = cutAtStopWords(m[1], NAME_STOP);
+      if (value.length >= 2) order.name = value;
+    }
+  }
+  // "CC Xiaoqian mau ke China" -> nama "CC Xiaoqian"
+  if (!order.name) {
+    const m = text.match(/^\s*((?:[A-Za-z][\w'.-]*[\s,]+){1,3}?)(?:mau|ingin|biasanya|akan)\s+ke\s+/im);
+    if (m) {
+      const value = cutAtStopWords(m[1], NAME_STOP);
+      if (value.length >= 2) order.name = value;
+    }
+  }
+  // "CC Xiaoqian china fuzhou ..." -> nama "CC Xiaoqian" (kata kapital tepat sebelum negara)
+  if (!order.name) {
+    const alt = COUNTRY_WORDS.join("|");
+    const m = text.match(new RegExp(`((?:[A-Z][\\w'.-]*)(?:\\s+[A-Z][\\w'.-]*)?)\\s+(?:${alt})\\b`));
+    if (m) {
+      const words = m[1].split(/\s+/).filter(Boolean);
+      if (words.length > 0 && words.every(w => /^[A-Z]/.test(w))) order.name = m[1].trim();
+    }
+  }
+
+  if (!order.country) {
+    const m = text.match(/\b(china|cina|jepang|japan|malaysia|korea|taiwan|indonesia|singapura)\b/i);
+    if (m) order.country = normalizeCountry(m[1]);
+  }
+
+  if (!order.city) {
+    const m = text.match(/\b(?:lokasi|kota|distrik)\b\s*(?:adalah|:|=)?\s*([^\n]*)/i);
+    if (m) {
+      const value = cutCity(m[1]);
+      if (value.length >= 2) order.city = value;
+    }
+  }
+
+  if (!order.departureDate || !order.returnDate) {
+    const trip = parseTrip(text);
+    if (!order.departureDate && trip.departure) order.departureDate = trip.departure;
+    if (!order.returnDate && trip.return) order.returnDate = trip.return;
+  }
+
+  if (!order.method) {
+    if (/\boffline\b/i.test(text)) order.method = "Offline Store";
+    else if (/\bonline\b/i.test(text)) order.method = "Online Store";
+    else if (/kirim\s*hp/i.test(text)) order.method = "Kirim HP";
+  }
+
+  if (order.quota == null) {
+    const m = text.match(/\b(?:kuota|kapasitas|batas)\s*[:=]?\s*(\d+)/i);
+    if (m) order.quota = parseInt(m[1], 10);
+    else {
+      const unit = text.match(/\b(\d+)\s*unit\b/i);
+      if (unit) order.quota = parseInt(unit[1], 10);
+    }
+  }
+
+  if (order.paxNames.length === 0) {
+    order.paxNames = parsePaxNames(text);
+  }
+
+  if (order.feeTotal == null) {
+    const m = text.match(/fee(?:\s*jastip|\s*jastiper)?\s*[:=]?\s*(?:rp)?\s*([\d.]{3,})/i);
+    if (m) order.feeTotal = parseMoney(m[1]);
+  }
+
+  if (order.exchangeRate == null) {
+    const m = text.match(/kurs(?:\s*rmb)?\s*[:=]?\s*(?:rp)?\s*([\d.]{2,})/i);
+    if (m) order.exchangeRate = parseRate(m[1]);
+    else {
+      const per = text.match(/1\s*rmb\s*=\s*rp\s*([\d.]{2,})/i);
+      if (per) order.exchangeRate = parseRate(per[1]);
+    }
+  }
+
+  if (order.dusPerUnit == null) {
+    const m = text.match(/dus\s*[:=]?\s*(?:rp)?\s*([\d.]{3,})\s*(?:\/|per)\s*unit/i);
+    if (m) order.dusPerUnit = parseMoney(m[1]);
+    if (order.dusPerUnit != null && order.quota != null && order.dusTotal == null) {
+      order.dusTotal = order.dusPerUnit * order.quota;
+    }
+  }
+}
+
 /** Parse blok FORM ORDER berlabel (dipakai user saat order unit). */
 export function parseOrderText(text: string, mode: "pax" | "unit"): ParsedOrder {
   const order = emptyOrder(mode);
   const map = labeledValues(text);
 
   const name = pick(map, "nama jastiper", "nama", "jastiper");
-  if (name) order.name = stripParenthetical(name).trim() || null;
+  if (name) order.name = cutAtStopWords(stripParenthetical(name), NAME_STOP) || null;
 
   const username = pick(map, "username", "instagram", "ig");
   if (username) order.username = stripParenthetical(username).trim() || null;
@@ -205,7 +363,7 @@ export function parseOrderText(text: string, mode: "pax" | "unit"): ParsedOrder 
   if (country) order.country = normalizeCountry(stripParenthetical(country));
 
   const city = pick(map, "distrik kota", "distrik", "kota", "kota tujuan");
-  if (city) order.city = stripParenthetical(city).trim() || null;
+  if (city) order.city = cutCity(stripParenthetical(city)) || null;
 
   const trip = pick(map, "tanggal trip", "tanggal", "trip");
   if (trip) {
@@ -255,15 +413,8 @@ export function parseOrderText(text: string, mode: "pax" | "unit"): ParsedOrder 
   const batchRef = pick(map, "batch", "batch code", "kode batch");
   if (batchRef) order.batchRef = stripParenthetical(batchRef).trim() || null;
 
-  // Fallback tanpa LLM: "Budi mau ke China" -> nama Budi, negara China.
-  if (!order.name) {
-    const m = text.match(/^\s*([A-Za-z][\w'.-]{1,30})\s+(?:mau|ingin|biasanya|akan)\s+ke\s+/im);
-    if (m) order.name = m[1];
-  }
-  if (!order.country) {
-    const m = text.match(/\bke\s+(China|Cina|Jepang|Japan|Malaysia)\b/i);
-    if (m) order.country = normalizeCountry(m[1]);
-  }
+  // Fallback tanpa LLM: teks bebas -> "Budi mau ke China", "namanya CC Xiaoqian china lokasi fuzhou".
+  freeTextFields(text, order);
 
   return order;
 }
@@ -348,11 +499,12 @@ Balas HANYA JSON valid (tanpa markdown) dengan kunci:
 {"nama":string|null,"username":string|null,"whatsapp":string|null,"source":string|null,"method":string|null,"country":string|null,"city":string|null,"departureDate":"YYYY-MM-DD"|null,"returnDate":"YYYY-MM-DD"|null,"paxNames":[string],"quota":number|null,"exchangeRate":number|null,"feeTotal":number|null,"feePaid":number|null,"dusPerUnit":number|null,"dusTotal":number|null,"ongkirLuar":number|null,"ongkirIndo":number|null,"pajak":number|null}
 
 Aturan:
+- "nama" = NAMA ORANG jastiper, bukan nama negara. Ambil persis setelah kata "nama"/"namanya"/"nama jastiper". Contoh: "namanya CC Xiaoqian china lokasi fuzhou" -> nama = "CC Xiaoqian" (jangan ikutkan "china", jangan ikutkan kata lokasi/kota/tanggal)
 - tanggal harus format YYYY-MM-DD; kalau teks hanya menyebut bulan/tahun tanpa tanggal, null
 - angka tanpa pemisah ribuan, dalam rupiah kecuali exchangeRate (nilai tukar 1 RMB)
 - method: "Online Store" / "Offline Store" / "Kirim HP"
 - country: "China" / "Jepang" / "Malaysia"
-- paxNames: nama orang yang ikut (bukan jastiper utama)
+- paxNames: nama orang yang ikut (bukan jastiper utama), ambil dari kurung setelah "pax"/"orang"
 Kalau tidak ada isinya, null.`;
   try {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -375,8 +527,9 @@ Kalau tidak ada isinya, null.`;
     content = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     const raw = JSON.parse(content);
     const num = (v: any) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const name = raw.name ? cutAtStopWords(String(raw.name), NAME_STOP) : null;
     return {
-      name: raw.name ?? null,
+      name: name || null,
       username: raw.username ?? null,
       whatsapp: raw.whatsapp ?? null,
       source: raw.source ?? null,
