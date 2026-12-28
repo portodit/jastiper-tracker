@@ -1140,18 +1140,22 @@ export default function Dashboard() {
       if (showPulang && !hasPaxSchedule && isSameDay(ret, date)) activities.push({ batch, profile, activityDate: ret, activityType: "pulang", label: "Pulang ke Indo" });
 
       (batch.optionalEvents || []).forEach((ev: any, evIdx: number) => {
-        if (!ev.date) return;
-        const evDate = new Date(ev.date);
-        if (!isSameDay(evDate, date)) return;
         if (ev.type === "pulang_pax") {
-          if (showPulang) activities.push({ batch, profile, activityDate: evDate, activityType: "pulang_pax", label: "Pulang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+          if (ev.date) {
+            const evDate = new Date(ev.date);
+            if (isSameDay(evDate, date) && showPulang) activities.push({ batch, profile, activityDate: evDate, activityType: "pulang_pax", label: "Pulang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+          }
           const deadline = ev.hpDeadline || (ev.date ? format(subDays(new Date(ev.date), HP_LEAD_DAYS), "yyyy-MM-dd") : "");
           if (deadline && !ev.isCompleted) {
-            const dlDate = new Date(deadline);
+            const [dy, dm, dd] = deadline.split("-").map(Number);
+            const dlDate = new Date(dy, dm - 1, dd);
             if (isSameDay(dlDate, date) && showBeliHp) activities.push({ batch, profile, activityDate: dlDate, activityType: "beli_hp_pax", label: "Beli HP", isCompleted: false, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
           }
           return;
         }
+        if (!ev.date) return;
+        const evDate = new Date(ev.date);
+        if (!isSameDay(evDate, date)) return;
         if ((ev.type === "transfer_uang" || ev.type === "pembelian_unit" || ev.type === "pelunasan_biaya")) {
           if (ev.type === "transfer_uang" && showTransfer) activities.push({ batch, profile, activityDate: evDate, activityType: "transfer_uang", label: "Transfer Uang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx });
           if (ev.type === "pembelian_unit" && showPembelian) activities.push({ batch, profile, activityDate: evDate, activityType: "pembelian_unit", label: "Pembelian Unit", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx });
