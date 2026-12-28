@@ -223,6 +223,8 @@ export function BatchFormDialog({ open, onOpenChange, editBatch }: BatchFormDial
   const [selectedCompanions, setSelectedCompanions] = useState<Array<{ id: number | null; name: string }>>([]);
   const [companionSearch, setCompanionSearch] = useState("");
   const [companionDropdownOpen, setCompanionDropdownOpen] = useState(false);
+  // Keberangkatan bareng atau tiap orang beda tanggal (muncul kalau pax > 2 / unit > 2)
+  const [departureMode, setDepartureMode] = useState<"bersama" | "beda_beda">("bersama");
   const [formData, setFormData] = useState({
     profileId: "",
     newJastiperName: "",
@@ -479,10 +481,14 @@ export function BatchFormDialog({ open, onOpenChange, editBatch }: BatchFormDial
       const companionIds: number[] = selectedCompanions
         .map((c) => c.id)
         .filter((id): id is number => id !== null);
+      const resolvedCompanions: Array<{ id: number; name: string }> = selectedCompanions
+        .filter((c): c is { id: number; name: string } => c.id !== null)
+        .map((c) => ({ id: c.id as number, name: c.name }));
       for (const pending of selectedCompanions.filter((c) => c.id === null)) {
         try {
           const res = await createCompanion.mutateAsync({ profileId: targetProfileId, name: pending.name });
           companionIds.push(res.companion.id);
+          resolvedCompanions.push({ id: res.companion.id, name: pending.name });
         } catch {
           // Diabaikan, form tetap tersimpan tanpa companion ini
         }
@@ -593,6 +599,28 @@ ${formData.notes}`,
         toast({ title: "Data batch berhasil diperbarui!" });
       } else {
         result = await createBatch.mutateAsync(payload);
+
+        // Keberangkatan beda-beda: siapkan jadwal per orang (tanggal diisi nanti di Timeline).
+        if (departureMode === "beda_beda" && (result as any)?.batch) {
+          const created = (result as any).batch;
+          const jastiperName = jastiperMode === "new"
+            ? formData.newJastiperName
+            : (profiles.find((p: any) => String(p.id) === formData.profileId)?.name || "");
+          const paxEvents = [
+            {
+              type: "pulang_pax", date: "", notes: "", companionId: null,
+              travelerName: jastiperName, isCompleted: false, isDeparted: false,
+            },
+            ...resolvedCompanions.map((c) => ({
+              type: "pulang_pax", date: "", notes: "", companionId: c.id,
+              travelerName: c.name, isCompleted: false, isDeparted: false,
+            })),
+          ];
+          await updateBatch.mutateAsync({
+            id: created.id,
+            data: { optionalEvents: [...(created.optionalEvents || []), ...paxEvents] },
+          });
+        }
         toast({ title: "Batch baru berhasil dibuat!" });
       }
 
@@ -701,6 +729,11 @@ ${formData.notes}`,
   };
 
   const canSelectProcurement = isJastiperDataFilled && isLocationFilled;
+
+  // Opsi keberangkatan hanya relevan kalau ada banyak orang atau banyak unit.
+  const paxCount = 1 + selectedCompanions.length;
+  const unitQuotaNum = parseInt(formData.unitQuota || "0") || 0;
+  const showDepartureMode = paxCount > 2 || unitQuotaNum > 2;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1350,6 +1383,51 @@ ${formData.notes}`,
               </div>
             </div>
           </div>
+
+          {/* Keberangkatan — bareng atau tiap orang beda tanggal */}
+          {showDepartureMode && !editBatch && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold uppercase tracking-widest text-black ml-1 flex items-center gap-1.5">
+                  <Users className="w-3 h-3 text-black" /> Keberangkatan
+                </label>
+                <span className="text-[9px] opacity-40 lowercase tracking-normal font-medium">
+                  {paxCount} orang · {unitQuotaNum} unit
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  {
+                    id: "bersama" as const,
+                    title: "Bersama",
+                    desc: "Semua berangkat & pulang bareng. Cukup isi tanggal batch di atas.",
+                  },
+                  {
+                    id: "beda_beda" as const,
+                    title: "Beda-beda",
+                    desc: "Tiap orang punya tanggal berangkat & pulang sendiri. Jadwal tiap orang otomatis dibuat dan wajib diisi.",
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDepartureMode(opt.id)}
+                    className={cn(
+                      "text-left p-4 rounded-2xl border-2 transition-all",
+                      departureMode === opt.id
+                        ? "border-primary bg-primary/5"
+                        : "border-muted bg-white hover:border-primary/20",
+                    )}
+                  >
+                    <span className={cn("text-xs font-black uppercase tracking-wide", departureMode === opt.id ? "text-primary" : "text-foreground")}>
+                      {opt.title}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground mt-1 leading-relaxed">{opt.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <Button type="submit" className="w-full h-16 rounded-[1.5rem] font-black text-lg shadow-xl shadow-primary/30 transition-all hover:scale-[1.01] active:scale-[0.99] mt-4" disabled={!isFormValid || createBatch.isPending || createProfile.isPending || updateBatch.isPending}>
             {createBatch.isPending || createProfile.isPending || updateBatch.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : editBatch ? "PERBARUI DATA BATCH" : "PROSES & SIMPAN DATA"}

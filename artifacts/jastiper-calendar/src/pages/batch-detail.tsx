@@ -861,15 +861,15 @@ export default function BatchDetail() {
     const optionalEvents = batch.optionalEvents || [];
 
     // Jadwal kepulangan per orang: batch baru bisa ditutup setelah semua orang
-    // sudah ditandai sampai membawa HP-nya.
+    // sudah berangkat (beli & kirim HP) dan sudah sampai membawa HP-nya.
     const paxRows = optionalEvents.filter((e: any) => e.type === PAX_RETURN_TYPE);
-    const pendingPax = paxRows.filter((e: any) => !e.isCompleted);
+    const pendingPax = paxRows.filter((e: any) => !e.isCompleted || !e.isDeparted);
     const incompleteEvents = optionalEvents.filter((e: any) => e.type !== PAX_RETURN_TYPE && !e.isCompleted);
 
     if (pendingPax.length > 0) {
       const names = pendingPax.slice(0, 3).map((e: any) => e.travelerName || "orang").join(", ");
       const suffix = pendingPax.length > 3 ? ` dan ${pendingPax.length - 3} lainnya` : "";
-      setFinishErrorAktivitas(`${pendingPax.length} orang belum ditandai sudah sampai membawa HP: ${names}${suffix}`);
+      setFinishErrorAktivitas(`${pendingPax.length} orang belum lengkap (berangkat & pulang): ${names}${suffix}`);
       return;
     } else if (incompleteEvents.length > 0) {
       const names = incompleteEvents.slice(0, 3).map((e: any) => e.type).join(", ");
@@ -1055,6 +1055,19 @@ export default function BatchDetail() {
     if (!batch) return;
     const events = [...(batch.optionalEvents || [])];
     events[index] = { ...events[index], isCompleted: !events[index].isCompleted };
+    handleUpdateBatchField("optionalEvents", events);
+  };
+
+  // Berangkat & pulang dipisah statusnya: berangkat = sudah beli & kirim HP,
+  // pulang = sudah sampai membawa HP.
+  const togglePaxEvent = (index: number, kind: "berangkat" | "pulang") => {
+    if (!batch) return;
+    const events = [...(batch.optionalEvents || [])];
+    const ev = events[index];
+    if (!ev) return;
+    events[index] = kind === "berangkat"
+      ? { ...ev, isDeparted: !ev.isDeparted }
+      : { ...ev, isCompleted: !ev.isCompleted };
     handleUpdateBatchField("optionalEvents", events);
   };
 
@@ -1481,8 +1494,17 @@ export default function BatchDetail() {
 
           {/* Activity List */}
           <Card className="border-border shadow-sm">
-            <div className="px-6 py-4 border-b border-border">
-              <h4 className="text-base font-bold text-muted-foreground uppercase tracking-wider">Daftar Aktivitas</h4>
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-bold text-muted-foreground uppercase tracking-wider">Daftar Aktivitas</h4>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Tiap orang punya jadwal berangkat &amp; pulang sendiri. Batch dianggap selesai setelah semua orang berangkat dan sudah sampai membawa HP.
+                </p>
+              </div>
+              <Button variant="outline" size="sm" className="shrink-0 font-bold" onClick={() => openPaxReturnDialog()}>
+                <Plus className="w-4 h-4" />
+                Tambah Orang
+              </Button>
             </div>
             <div className="overflow-auto">
               <table className="w-full">
@@ -1490,7 +1512,9 @@ export default function BatchDetail() {
                   <tr>
                     <th className="px-6 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Status</th>
                     <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Aktivitas</th>
+                    <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Orang</th>
                     <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Tanggal</th>
+                    <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Kota / Rute</th>
                     <th className="px-6 py-3.5 text-right text-sm font-bold text-foreground/60 uppercase tracking-wider">Aksi</th>
                   </tr>
                 </thead>
@@ -1578,6 +1602,9 @@ export default function BatchDetail() {
                         <td className="px-4 py-4">
                           <span className="font-semibold text-foreground">{act.label}</span>
                         </td>
+                        <td className="px-4 py-4">
+                          <span className="text-sm text-foreground/60">Seluruh batch</span>
+                        </td>
                         <td className="px-4 py-4 cursor-pointer" onDoubleClick={handleOpenEdit}>
                           {paxSummary ? (
                             <div>
@@ -1595,6 +1622,11 @@ export default function BatchDetail() {
                             <span className="text-base font-medium text-amber-600">Belum diatur</span>
                           )}
                         </td>
+                        <td className="px-4 py-4">
+                          <span className="text-sm text-foreground/80">
+                            {[batch.city, batch.country].filter(Boolean).join(", ") || "-"}
+                          </span>
+                        </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-1">
                             {!isBerangkat && !isPulang && (
@@ -1610,105 +1642,71 @@ export default function BatchDetail() {
                       </tr>
                     );
                   })}
+
+                  {/* Jadwal tiap orang: 2 baris wajib — berangkat & pulang */}
+                  {paxReturnEvents.map((ev) => {
+                    const deadline = deadlineOfEvent(ev);
+                    const parts = (ev.notes || "").split("→").map((s) => s.trim());
+                    const fromCity = parts[0] || "";
+                    const toCity = parts.length > 1 ? parts.slice(1).join("→") : "";
+                    const rows = [
+                      {
+                        key: "berangkat" as const,
+                        label: "Berangkat",
+                        date: deadline ? format(deadline, "dd MMMM yyyy") : "",
+                        place: fromCity || ev.notes || "",
+                        done: !!ev.isDeparted,
+                        hint: "Sudah beli & kirim HP",
+                      },
+                      {
+                        key: "pulang" as const,
+                        label: "Pulang",
+                        date: ev.date ? format(new Date(ev.date), "dd MMMM yyyy") : "",
+                        place: toCity || (fromCity ? "" : ev.notes || ""),
+                        done: !!ev.isCompleted,
+                        hint: "Sudah sampai membawa HP",
+                      },
+                    ];
+                    return rows.map((r) => (
+                      <tr key={`${ev.originalIndex}-${r.key}`} className="transition-colors hover:bg-black/5">
+                        <td className="px-6 py-4">
+                          <button onClick={() => togglePaxEvent(ev.originalIndex, r.key)} title={r.hint}>
+                            {r.done ? <CheckSquare className="w-5 h-5 text-primary" /> : <Square className="w-5 h-5 text-muted-foreground" />}
+                          </button>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className="font-semibold text-foreground">{r.label}</span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className="font-semibold text-foreground">{ev.travelerName || "-"}</span>
+                        </td>
+                        <td className="px-4 py-4">
+                          {r.date ? (
+                            <span className="text-base font-medium text-foreground/70 tabular">{r.date}</span>
+                          ) : (
+                            <span className="text-base font-medium text-amber-600">Belum diatur</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className="text-sm text-foreground/80">{r.place || "-"}</span>
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button onClick={() => openPaxReturnDialog(ev)} title="Ubah jadwal" className="p-2 rounded-lg text-muted-foreground hover:bg-black/10 hover:text-primary transition-colors">
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                            <button onClick={() => removePaxReturn(ev.originalIndex)} title="Hapus jadwal" className="p-2 rounded-lg text-muted-foreground hover:bg-black/10 hover:text-destructive transition-colors">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-sm font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">Wajib</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ));
+                  })}
                 </tbody>
               </table>
             </div>
-          </Card>
-
-          {/* Jadwal kepulangan per orang — tiap teman bisa tanggal & kota berbeda */}
-          <Card className="border-border shadow-sm">
-            <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-3">
-              <div>
-                <h4 className="text-base font-bold text-muted-foreground uppercase tracking-wider">Jadwal Kepulangan per Orang</h4>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Tiap teman bisa punya tanggal tiba &amp; kota berbeda. Batch dianggap selesai setelah semua orang sudah sampai membawa HP.
-                </p>
-              </div>
-              <Button variant="outline" size="sm" className="shrink-0 font-bold" onClick={() => openPaxReturnDialog()}>
-                <Plus className="w-4 h-4" />
-                Tambah
-              </Button>
-            </div>
-
-            {paxReturnEvents.length === 0 ? (
-              <div className="px-6 py-10 text-center">
-                <p className="text-sm text-muted-foreground">
-                  Belum ada jadwal kepulangan per orang.
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Contoh: TEMAN 1 Guangzhou &rarr; Jakarta 22 Jan 2027 · TEMAN 4 Shanghai &rarr; Surabaya 13 Jan 2027
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-auto">
-                <table className="w-full">
-                  <thead className="border-b-2 border-foreground/10">
-                    <tr>
-                      <th className="px-6 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Status</th>
-                      <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Orang</th>
-                      <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Tiba</th>
-                      <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Kota / Rute</th>
-                      <th className="px-4 py-3.5 text-left text-sm font-bold text-foreground/60 uppercase tracking-wider">Beli HP</th>
-                      <th className="px-6 py-3.5 text-right text-sm font-bold text-foreground/60 uppercase tracking-wider">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {paxReturnEvents.map((ev) => {
-                      const deadline = deadlineOfEvent(ev);
-                      const daysLeft = deadline ? differenceInDays(deadline, new Date()) : null;
-                      const overdue = daysLeft != null && daysLeft < 0;
-                      const soon = daysLeft != null && daysLeft >= 0 && daysLeft <= 7;
-                      return (
-                        <tr key={ev.originalIndex} className="transition-colors hover:bg-black/5">
-                          <td className="px-6 py-4">
-                            <button onClick={() => togglePaxReturn(ev.originalIndex)} title="Sudah sampai & HP diterima">
-                              {ev.isCompleted
-                                ? <CheckSquare className="w-5 h-5 text-primary" />
-                                : <Square className="w-5 h-5 text-muted-foreground" />}
-                            </button>
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="font-semibold text-foreground">{ev.travelerName || "-"}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            {ev.date ? (
-                              <span className="text-base font-medium text-foreground/70 tabular">{format(new Date(ev.date), "dd MMMM yyyy")}</span>
-                            ) : (
-                              <span className="text-base font-medium text-amber-600">Belum diatur</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-4">
-                            <span className="text-sm text-foreground/80">{ev.notes || "-"}</span>
-                          </td>
-                          <td className="px-4 py-4">
-                            {deadline ? (
-                              <span className={cn(
-                                "text-sm font-semibold tabular",
-                                overdue ? "text-destructive" : soon ? "text-amber-600" : "text-foreground/60",
-                              )}>
-                                {format(deadline, "dd MMM yyyy")}
-                              </span>
-                            ) : (
-                              <span className="text-sm text-muted-foreground">-</span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <button onClick={() => openPaxReturnDialog(ev)} className="p-2 rounded-lg text-muted-foreground hover:bg-black/10 hover:text-primary transition-colors">
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-                              <button onClick={() => removePaxReturn(ev.originalIndex)} className="p-2 rounded-lg text-muted-foreground hover:bg-black/10 hover:text-destructive transition-colors">
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </Card>
         </div>
       </TabsContent>
@@ -1959,11 +1957,11 @@ export default function BatchDetail() {
                <DialogHeader>
 
                   <DialogTitle className="text-base font-extrabold text-white uppercase tracking-tight leading-tight">
-                     Jadwal Kepulangan
+                     Jadwal Orang
                   </DialogTitle>
 
                   <DialogDescription className="text-primary-foreground/70 font-medium mt-1">
-                     Tanggal tiba &amp; kota/rute untuk satu orang
+                     Tanggal berangkat, tiba &amp; kota/rute untuk satu orang
                   </DialogDescription>
 
                </DialogHeader>
@@ -1998,7 +1996,7 @@ export default function BatchDetail() {
                   />
                   {hpDeadlineOf(paxReturnForm.date) && (
                      <p className="text-xs text-muted-foreground">
-                       Batas kirim link HP: {format(hpDeadlineOf(paxReturnForm.date)!, "dd MMMM yyyy")} ({HP_LEAD_DAYS} hari sebelum tiba)
+                       Tanggal berangkat otomatis: {format(hpDeadlineOf(paxReturnForm.date)!, "dd MMMM yyyy")} ({HP_LEAD_DAYS} hari sebelum tiba)
                      </p>
                   )}
                </div>
@@ -2017,7 +2015,7 @@ export default function BatchDetail() {
                </div>
 
                <div className="space-y-2">
-                  <Label className="font-semibold text-[13px] uppercase text-foreground tracking-wider">Batas Kirim Link HP</Label>
+                  <Label className="font-semibold text-[13px] uppercase text-foreground tracking-wider">Tanggal Berangkat</Label>
                   <Input
                      type="date"
                      className="h-14 border-none bg-muted font-semibold rounded-2xl px-6 text-base shadow-inner"
@@ -2026,7 +2024,7 @@ export default function BatchDetail() {
                   />
                   <p className="text-xs text-muted-foreground">
                     {paxReturnForm.hpDeadline
-                      ? "Batas manual yang kamu tentukan."
+                      ? "Tanggal berangkat manual yang kamu tentukan (batas beli & kirim HP)."
                       : hpDeadlineOf(paxReturnForm.date)
                         ? `Kosongkan untuk otomatis: ${format(hpDeadlineOf(paxReturnForm.date)!, "dd MMMM yyyy")} (${HP_LEAD_DAYS} hari sebelum tiba).`
                         : `Kosongkan untuk otomatis: ${HP_LEAD_DAYS} hari sebelum tanggal tiba.`}
@@ -2447,7 +2445,7 @@ export default function BatchDetail() {
                {/* Info note */}
                <div className="bg-primary-soft rounded-xl p-4">
                   <p className="text-sm font-medium text-primary">
-                     Batch akan ditandai SELESAI. Pastikan: (1) semua slot unit terisi, (2) semua biaya lunas, (3) semua aktivitas di timeline dicentang selesai, (4) semua orang di Jadwal Kepulangan sudah sampai membawa HP.
+                     Batch akan ditandai SELESAI. Pastikan: (1) semua slot unit terisi, (2) semua biaya lunas, (3) semua aktivitas di timeline dicentang selesai, (4) semua orang sudah berangkat dan sudah sampai membawa HP.
                   </p>
                </div>
 

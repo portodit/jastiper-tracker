@@ -27,6 +27,7 @@ export const jastiperBatchesTable = pgTable("jastiper_batches", {
     companionId?: number | null;
     travelerName?: string;
     hpDeadline?: string;
+    isDeparted?: boolean;
   }>>(),
   closeReason: text("close_reason"),
   storeName: text("store_name"),

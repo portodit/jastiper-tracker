@@ -76,7 +76,7 @@ export interface JastiperBatch {
   procurementMethod: string | null;
   status: "deal" | "berangkat" | "beli" | "kirim" | "sampai" | "selesai" | "tutup";
   notes: string | null;
-  optionalEvents?: Array<{type: string; date: string; notes?: string; isCompleted?: boolean}>;
+  optionalEvents?: Array<{type: string; date: string; notes?: string; isCompleted?: boolean; companionId?: number | null; travelerName?: string; hpDeadline?: string; isDeparted?: boolean}>;
   closeReason?: string | null;
   companionIds?: number[];
   createdBy?: string | null;
