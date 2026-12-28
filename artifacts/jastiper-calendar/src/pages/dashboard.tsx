@@ -96,7 +96,9 @@ import {
 
   useUpdateTarget,
 
-  useParseJastiper,
+  useParseAiOrder,
+
+  useSaveAiOrder,
 
   useBatch,
 
@@ -340,23 +342,43 @@ function ChatRoom() {
 
   const [isExpanded, setIsExpanded] = useState(false);
 
+  const [mode, setMode] = useState<"pax" | "unit">("pax");
+
   const [text, setText] = useState("");
 
-  const [accumulatedData, setAccumulatedData] = useState<any>({});
-
   const [messages, setMessages] = useState<Message[]>([
-
-    { id: "1", role: "bot", content: "Halo! Saya asisten Jastiper AI. Ketik Nama Jastiper dan Tujuan untuk mulai (misal: 'Adit mau ke China')." }
-
+    { id: "1", role: "bot", content: "Halo! Saya asisten Jastiper AI. Pilih mode: Tambah PAX baru (chat biasa), atau Tambah Unit HP ke batch yang sudah ada. Untuk PAX baru, tulis: 'Adit mau ke China' lalu lengkapi datanya." }
   ]);
 
-  const parseJastiper = useParseJastiper();
+  const [paxDraft, setPaxDraft] = useState("");
+
+  const [order, setOrder] = useState<any>(null);
+
+  const [missing, setMissing] = useState<string[]>([]);
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("");
+
+  const parseOrder = useParseAiOrder();
+
+  const saveOrder = useSaveAiOrder();
+
+  const { data: batchesData } = useBatches();
+
+  const { data: profilesData } = useProfiles();
+
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const batches = batchesData?.batches || [];
 
+  const profiles = profilesData?.profiles || [];
+
+  const profileName = (profileId: number) => profiles.find(p => p.id === profileId)?.name || "-";
+
+  const selectedBatch = batches.find(b => String(b.id) === selectedBatchId);
+
+  const rp = (v: any) => `Rp ${Number(v || 0).toLocaleString("id-ID")}`;
 
   useEffect(() => {
 
@@ -368,47 +390,86 @@ function ChatRoom() {
 
   }, [messages, isExpanded]);
 
-
+  const pushBot = (content: string) => setMessages(prev => [...prev, { id: Date.now().toString(), role: "bot", content }]);
 
   const handleSend = () => {
 
-    if (!text.trim() || parseJastiper.isPending) return;
+    const current = text.trim();
 
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: text };
+    if (!current || parseOrder.isPending) return;
 
-    setMessages(prev => [...prev, userMsg]);
-
-    const currentText = text;
+    setMessages(prev => [...prev, { id: Date.now().toString(), role: "user", content: current }]);
 
     setText("");
 
-    parseJastiper.mutate({ text: currentText, context: accumulatedData }, {
+    if (mode === "unit" && !selectedBatchId) {
 
-      onSuccess: (data: any) => {
+      pushBot("Pilih dulu batch tujuan untuk Adding Unit HP.");
 
-        const botMsg: Message = { id: (Date.now() + 1).toString(), role: "bot", content: data.reply, parsedData: data.parsed };
+      return;
 
-        setMessages(prev => [...prev, botMsg]);
+    }
 
-        const newData = { ...accumulatedData, ...data.parsed };
+    const draft = mode === "pax" ? (paxDraft ? `${paxDraft}\n${current}` : current) : current;
 
-        setAccumulatedData(newData);
+    if (mode === "pax") setPaxDraft(draft);
 
-        if (data.isComplete) setIsConfirmOpen(true);
-
+    parseOrder.mutate(
+      {
+        text: draft,
+        mode,
+        batchRef: mode === "unit" ? selectedBatch?.batchCode || selectedBatch?.batchName : undefined,
+        unitText: mode === "unit" ? current : undefined,
       },
-
-      onError: () => {
-
-        toast({ title: "Gagal memproses AI", variant: "destructive" });
-
-      }
-
-    });
+      {
+        onSuccess: (data: any) => {
+          setOrder(data.order);
+          setMissing(data.missing || []);
+          if (data.ready) {
+            setIsConfirmOpen(true);
+          } else {
+            const kurang = (data.missing || []).join(", ");
+            pushBot(
+              mode === "pax"
+                ? `Sudah dapat: ${describeOrder(data.order)}. Masih kurang: ${kurang}. Lengkapi ya.`
+                : `Batch ${selectedBatch?.batchCode || ""} dipilih. Data unit belum terbaca. Masih kurang: ${kurang}. Tulis data item HP-nya (tipe, IMEI, harga RMB).`,
+            );
+          }
+        },
+        onError: (err: any) => {
+          toast({ title: err?.error || "Gagal memproses AI", variant: "destructive" });
+        },
+      },
+    );
 
   };
 
+  const handleSave = () => {
 
+    if (!order) return;
+
+    saveOrder.mutate(
+      { mode, order },
+      {
+        onSuccess: (res: any) => {
+          setIsConfirmOpen(false);
+          pushBot(
+            mode === "pax"
+              ? `Berhasil! Batch ${res.batch?.batchName} (${res.batch?.batchCode}) dibuat untuk ${res.profile?.name}. Data item HP belum ada, bisa ditambahkan nanti lewat mode "Tambah Unit HP".`
+              : `Berhasil! ${res.units?.length || 0} unit HP masuk ke ${res.batch?.batchName} (${res.batch?.batchCode}).`,
+          );
+          setOrder(null);
+          setMissing([]);
+          setPaxDraft("");
+          setSelectedBatchId("");
+        },
+        onError: (err: any) => {
+          toast({ title: err?.error || "Gagal menyimpan data", variant: "destructive" });
+        },
+      },
+    );
+
+  };
 
   if (!isExpanded) {
 
@@ -434,13 +495,11 @@ function ChatRoom() {
 
   }
 
-
-
   return (
 
-    <Card className="fixed bottom-8 right-8 z-[60] w-[400px] border-none shadow-2xl bg-white rounded-[2.5rem] ring-1 ring-slate-200 overflow-hidden flex flex-col h-[550px] animate-in slide-in-from-bottom-5 duration-300">
+    <Card className="fixed bottom-8 right-8 z-[60] w-[440px] border-none shadow-2xl bg-white rounded-[2.5rem] ring-1 ring-slate-200 overflow-hidden flex flex-col h-[600px] animate-in slide-in-from-bottom-5 duration-300">
 
-      <div className="bg-indigo-600 px-8 py-5 border-b border-indigo-700 flex items-center justify-between shadow-lg">
+      <div className="bg-indigo-600 px-6 py-4 border-b border-indigo-700 flex items-center justify-between shadow-lg">
 
         <div className="flex items-center gap-3">
 
@@ -460,7 +519,50 @@ function ChatRoom() {
 
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-6 space-y-4 custom-scrollbar bg-slate-50/30">
+      <div className="px-5 pt-4 pb-2 bg-white border-b border-slate-100 space-y-3">
+
+        <div className="grid grid-cols-2 gap-2">
+
+          <button
+            onClick={() => setMode("pax")}
+            className={cn(
+              "px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide border transition-colors",
+              mode === "pax" ? "bg-indigo-600 text-white border-indigo-600" : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100",
+            )}
+          >
+            Tambah PAX Baru
+          </button>
+
+          <button
+            onClick={() => setMode("unit")}
+            className={cn(
+              "px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide border transition-colors",
+              mode === "unit" ? "bg-indigo-600 text-white border-indigo-600" : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100",
+            )}
+          >
+            Tambah Unit HP
+          </button>
+
+        </div>
+
+        {mode === "unit" && (
+          <Select value={selectedBatchId} onValueChange={setSelectedBatchId}>
+            <SelectTrigger className="h-9 rounded-xl text-xs font-bold border-slate-200">
+              <SelectValue placeholder="Pilih batch tujuan..." />
+            </SelectTrigger>
+            <SelectContent className="max-h-56">
+              {batches.map(b => (
+                <SelectItem key={b.id} value={String(b.id)} className="text-xs">
+                  {b.batchCode || b.batchName} — {profileName(b.profileId)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+      </div>
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-4 custom-scrollbar bg-slate-50/30">
 
         {messages.map((m) => (
 
@@ -468,53 +570,94 @@ function ChatRoom() {
 
             <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm", m.role === "user" ? "bg-primary text-white" : "bg-white border text-indigo-500")}>{m.role === "user" ? <UserIcon className="w-4 h-4" /> : <Bot className="w-4 h-4" />}</div>
 
-            <div className={cn("max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-sm", m.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white text-slate-700 rounded-tl-none border")}>{m.content}</div>
+            <div className={cn("max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-sm whitespace-pre-line", m.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white text-slate-700 rounded-tl-none border")}>{m.content}</div>
 
           </div>
 
         ))}
 
-        {parseJastiper.isPending && <div className="flex items-center gap-2 text-indigo-400"><Loader2 className="w-4 h-4 animate-spin" /><span className="text-[10px] font-black uppercase tracking-widest">AI sedang berpikir...</span></div>}
+        {parseOrder.isPending && <div className="flex items-center gap-2 text-indigo-400"><Loader2 className="w-4 h-4 animate-spin" /><span className="text-[10px] font-black uppercase tracking-widest">AI sedang berpikir...</span></div>}
 
       </div>
 
-      <div className="p-5 bg-white border-t border-slate-100 flex gap-3 items-end">
+      <div className="p-4 bg-white border-t border-slate-100 flex gap-3 items-end">
 
-        <Textarea placeholder="Ketik balasan Anda..." className="flex-1 resize-none bg-slate-50 border-none rounded-2xl text-sm font-medium focus:ring-primary/10 transition-all p-4 h-14 min-h-0" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }} />
+        <Textarea
+          placeholder={mode === "pax" ? "Contoh: Adit mau ke China, kota Nantong..." : "Contoh: iPhone 13 256GB Starlight, IMEI 35147..., 2800 RMB"}
+          className="flex-1 resize-none bg-slate-50 border-none rounded-2xl text-sm font-medium focus:ring-primary/10 transition-all p-4 h-14 min-h-0"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } }}
+        />
 
-        <Button className="h-14 w-14 rounded-2xl shadow-xl shadow-primary/20 shrink-0 p-0" disabled={!text.trim() || parseJastiper.isPending} onClick={handleSend}><Send className="w-5 h-5" /></Button>
+        <Button className="h-14 w-14 rounded-2xl shadow-xl shadow-primary/20 shrink-0 p-0" disabled={!text.trim() || parseOrder.isPending} onClick={handleSend}><Send className="w-5 h-5" /></Button>
 
       </div>
 
       <Dialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
 
-        <DialogContent className="rounded-[2.5rem] p-10 max-w-lg">
+        <DialogContent className="rounded-[2.5rem] p-8 max-w-lg max-h-[90vh] overflow-y-auto">
 
           <DialogHeader><DialogTitle className="text-2xl font-black text-black">Konfirmasi Data AI</DialogTitle></DialogHeader>
 
-          {accumulatedData && (
+          {order && (
 
-            <div className="space-y-6 mt-4">
+            <div className="space-y-4 mt-2">
 
-              <div className="grid grid-cols-2 gap-4">
+              {mode === "pax" ? (
+                <>
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{accumulatedData.name || "-"}</p></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{order.name || "-"}</p></div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{order.city || "-"}<span className="text-xs font-bold text-slate-500"> · {order.country || "-"}</span></p></div>
+                  </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{accumulatedData.destination || "-"}</p></div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{order.departureDate || "-"}</p></div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{order.returnDate || "-"}</p></div>
+                  </div>
 
-              </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Metode</p><p className="font-black text-black text-xs uppercase">{order.method || "-"}</p></div>
+                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Kuota / PAX</p><p className="font-black text-black text-xs uppercase">{order.quota || 0} unit · {order.paxNames?.length || 0} pax</p></div>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-4">
+                  <div className="p-3 rounded-2xl bg-slate-50 border text-xs font-bold text-slate-600 space-y-1">
+                    {order.source && <p>Sumber: {order.source}</p>}
+                    {order.feeTotal != null && <p>Fee Jastip: {rp(order.feeTotal)} {order.feePaid ? `(DP ${rp(order.feePaid)})` : "(belum dibayar)"}</p>}
+                    {order.dusTotal != null && <p>Dus: {rp(order.dusTotal)}</p>}
+                    {order.ongkirLuar != null && <p>Ongkir Luar: {rp(order.ongkirLuar)}</p>}
+                    {order.ongkirIndo != null && <p>Ongkir Indo: {rp(order.ongkirIndo)}</p>}
+                    {order.pajak != null && <p>Pajak: {rp(order.pajak)}</p>}
+                    {order.exchangeRate != null && <p>Kurs RMB: Rp {Number(order.exchangeRate).toLocaleString("id-ID")}</p>}
+                    {order.paxNames?.length > 0 && <p>Kawan: {order.paxNames.join(", ")}</p>}
+                  </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{accumulatedData.departureDate || "-"}</p></div>
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                    Batch ini dibuat tanpa data unit HP. Unit HP bisa ditambahkan setelahnya lewat mode "Tambah Unit HP".
+                  </div>
 
-                <div className={cn("p-4 rounded-2xl border", !accumulatedData.returnDate ? "bg-orange-50 border-orange-200" : "bg-slate-50")}><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{accumulatedData.returnDate || "BELUM ADA DATA"}</p>{!accumulatedData.returnDate && <Badge className="bg-orange-500 text-[10px] font-black uppercase mt-1 border-none">Harap Isi Manual!</Badge>}</div>
+                </>
+              ) : (
+                <>
 
-              </div>
+                  <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Batch Tujuan</p><p className="font-black text-black">{selectedBatch?.batchCode} — {selectedBatch?.batchName}</p></div>
 
-              <div className="p-4 rounded-2xl bg-primary/5 border border-primary/10"><p className="text-[10px] font-black text-primary uppercase">Metode & Unit</p><p className="font-black text-black uppercase text-xs mt-1">{accumulatedData.procurementMethod || "-"} | {accumulatedData.unitQuantity || 0} UNIT</p></div>
+                  <div className="space-y-2">
+                    {(order.units || []).map((u: any, i: number) => (
+                      <div key={i} className="p-3 rounded-2xl border border-slate-200 text-xs">
+                        <p className="font-black text-black">{u.tipe || "-"} {u.color ? `· ${u.color}` : ""}</p>
+                        <p className="text-slate-500 mt-0.5">IMEI {u.imei || "-"} · Modal {rp(u.totalModal || 0)}{u.sellingPrice ? ` · Jual ${rp(u.sellingPrice)}` : ""}</p>
+                      </div>
+                    ))}
+                  </div>
 
-              <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" onClick={() => { setIsConfirmOpen(false); setAccumulatedData({}); setMessages([{ id: "1", role: "bot", content: "Data berhasil dikonfirmasi! Ketik data jastiper baru jika ingin menambah lagi." }]); }}>Proses & Masukkan ke Sistem</Button>
+                </>
+              )}
+
+              <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" disabled={saveOrder.isPending} onClick={handleSave}>
+                {saveOrder.isPending ? "Menyimpan..." : "Proses & Masukkan ke Sistem"}
+              </Button>
 
             </div>
 
@@ -527,6 +670,22 @@ function ChatRoom() {
     </Card>
 
   );
+
+}
+
+/** Ringkasan order untuk pesan bot. */
+function describeOrder(order: any): string {
+
+  const parts: string[] = [];
+
+  if (order?.name) parts.push(order.name);
+  if (order?.city || order?.country) parts.push([order?.city, order?.country].filter(Boolean).join(", "));
+  if (order?.departureDate) parts.push(`berangkat ${order.departureDate}`);
+  if (order?.returnDate) parts.push(`pulang ${order.returnDate}`);
+  if (order?.method) parts.push(order.method);
+  if (order?.quota != null) parts.push(`${order.quota} unit`);
+
+  return parts.length > 0 ? parts.join(" · ") : "belum ada data";
 
 }
 

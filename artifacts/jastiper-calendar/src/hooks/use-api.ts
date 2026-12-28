@@ -476,6 +476,12 @@ export const api = {
   parseJastiper: (data: { text: string; context?: any }) =>
     fetchApi("/ai/parse", { method: "POST", body: JSON.stringify(data) }, true),
 
+  parseAiOrder: (data: { text: string; mode: "pax" | "unit"; batchRef?: string; unitText?: string }) =>
+    fetchApi("/ai/order/parse", { method: "POST", body: JSON.stringify(data) }, true),
+
+  saveAiOrder: (data: { mode: "pax" | "unit"; order: any }) =>
+    fetchApi("/ai/order/save", { method: "POST", body: JSON.stringify(data) }, true),
+
   // Targets
   getTarget: (month: string) => fetchApi(`/targets/${month}`),
   updateTarget: (month: string, data: { monthlyTarget?: number; weeklyTarget?: number }) =>
@@ -878,6 +884,30 @@ export function useParseJastiper() {
         procurementMethod: string | null;
       }
     }>,
+  });
+}
+
+export function useParseAiOrder() {
+  return useMutation({
+    mutationFn: (data: { text: string; mode: "pax" | "unit"; batchRef?: string; unitText?: string }) =>
+      api.parseAiOrder(data) as Promise<{
+        order: any;
+        missing: string[];
+        ready: boolean;
+      }>,
+  });
+}
+
+export function useSaveAiOrder() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { mode: "pax" | "unit"; order: any }) =>
+      api.saveAiOrder(data) as Promise<any>,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["jastiper-profiles"] });
+      queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["batch"] });
+    },
   });
 }
 

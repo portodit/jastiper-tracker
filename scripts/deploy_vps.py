@@ -334,14 +334,26 @@ def main():
         # SESSION_SECRET yang sudah dipakai dipertahankan, kalau tidak setiap
         # deploy semua user logout karena token lama tidak lagi valid.
         _, existing_env = r.run(
-            f"grep -E '^SESSION_SECRET=' {API_DIR}/.env 2>/dev/null || true", check=False, quiet=True
+            f"grep -E '^(SESSION_SECRET|OPENROUTER_API_KEY)=' {API_DIR}/.env 2>/dev/null || true",
+            check=False,
+            quiet=True,
         )
         existing_secret = ""
+        existing_openrouter = ""
         for line in existing_env.splitlines():
             if line.startswith("SESSION_SECRET="):
                 existing_secret = line.split("=", 1)[1].strip()
+            elif line.startswith("OPENROUTER_API_KEY="):
+                existing_openrouter = line.split("=", 1)[1].strip()
         session_secret = existing_secret or secrets.token_hex(32)
         print("  SESSION_SECRET: dipakai ulang" if existing_secret else "  SESSION_SECRET: dibuat baru")
+        # Kunci OpenRouter dibutuhkan fitur AI (parse order + asisten beranda).
+        # Kalau di VPS sudah ada, dipakai ulang; kalau tidak, ambil dari env CI.
+        openrouter_key = existing_openrouter or os.environ.get("OPENROUTER_API_KEY", "").strip()
+        if openrouter_key:
+            print("  OPENROUTER_API_KEY: tersedia")
+        else:
+            print("  OPENROUTER_API_KEY: BELUM ADA (fitur AI nonaktif di produksi)")
         env_text = (
             f"DATABASE_URL=postgresql://{DB_USER}:{db_password}@127.0.0.1:{DB_PORT}/{DB_NAME}\n"
             f"PORT={APP_PORT}\n"
@@ -349,6 +361,8 @@ def main():
             "NODE_ENV=production\n"
             f"SESSION_SECRET={session_secret}\n"
         )
+        if openrouter_key:
+            env_text += f"OPENROUTER_API_KEY={openrouter_key}\n"
         r.put_text(env_text, f"{API_DIR}/.env")
         r.run(f"sudo chmod 600 {API_DIR}/.env")
         r.run(f"sudo chown -R {r.user}:{r.user} {APP_DIR}")
