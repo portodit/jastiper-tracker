@@ -49,6 +49,7 @@ const UpdateBatchSchema = z.object({
     isCompleted: z.boolean().optional(),
     companionId: z.number().nullable().optional(),
     travelerName: z.string().optional(),
+    hpDeadline: z.string().optional(),
   })).optional(),
   companionIds: z.array(z.number()).optional(),
 });

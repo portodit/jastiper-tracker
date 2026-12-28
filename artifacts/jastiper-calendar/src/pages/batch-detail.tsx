@@ -364,7 +364,7 @@ export default function BatchDetail() {
   // Jadwal kepulangan per orang (tanggal + kota/rute bisa beda-beda)
   const [isPaxReturnOpen, setIsPaxReturnOpen] = useState(false);
   const [paxReturnEditingIdx, setPaxReturnEditingIdx] = useState<number | null>(null);
-  const [paxReturnForm, setPaxReturnForm] = useState({ companionId: "", date: "", notes: "" });
+  const [paxReturnForm, setPaxReturnForm] = useState({ companionId: "", date: "", notes: "", hpDeadline: "" });
 
   // Finish Batch Validation Errors
   const [finishErrorBiaya, setFinishErrorBiaya] = useState("");
@@ -995,6 +995,12 @@ export default function BatchDetail() {
     return d;
   };
 
+  // Batas beli HP: kalau diisi manual pakai itu, kalau tidak diturunkan dari tanggal tiba.
+  const deadlineOfEvent = (ev: any): Date | null => {
+    if (ev.hpDeadline) return new Date(ev.hpDeadline);
+    return hpDeadlineOf(ev.date);
+  };
+
   const openPaxReturnDialog = (ev?: any) => {
     if (ev) {
       setPaxReturnEditingIdx(ev.originalIndex);
@@ -1002,10 +1008,11 @@ export default function BatchDetail() {
         companionId: ev.companionId != null ? String(ev.companionId) : JASTIPER_PAX_ID,
         date: ev.date || "",
         notes: ev.notes || "",
+        hpDeadline: ev.hpDeadline || "",
       });
     } else {
       setPaxReturnEditingIdx(null);
-      setPaxReturnForm({ companionId: JASTIPER_PAX_ID, date: batch?.returnDate || "", notes: "" });
+      setPaxReturnForm({ companionId: JASTIPER_PAX_ID, date: batch?.returnDate || "", notes: "", hpDeadline: "" });
     }
     setIsPaxReturnOpen(true);
   };
@@ -1025,13 +1032,19 @@ export default function BatchDetail() {
       notes: paxReturnForm.notes,
       companionId,
       travelerName,
+      hpDeadline: paxReturnForm.hpDeadline || undefined,
     };
     if (paxReturnEditingIdx != null && paxReturnEditingIdx >= 0) {
       events[paxReturnEditingIdx] = { ...events[paxReturnEditingIdx], ...entry };
     } else {
       events.push({ ...entry, isCompleted: false });
     }
-    events.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    events.sort((a, b) => {
+      // Yang tanggalnya belum diatur selalu di akhir.
+      if (!a.date) return 1;
+      if (!b.date) return -1;
+      return new Date(a.date).getTime() - new Date(b.date).getTime();
+    });
     handleUpdateBatchField("optionalEvents", events);
     setIsPaxReturnOpen(false);
     setPaxReturnEditingIdx(null);
@@ -1641,7 +1654,7 @@ export default function BatchDetail() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {paxReturnEvents.map((ev) => {
-                      const deadline = hpDeadlineOf(ev.date);
+                      const deadline = deadlineOfEvent(ev);
                       const daysLeft = deadline ? differenceInDays(deadline, new Date()) : null;
                       const overdue = daysLeft != null && daysLeft < 0;
                       const soon = daysLeft != null && daysLeft >= 0 && daysLeft <= 7;
@@ -2003,6 +2016,23 @@ export default function BatchDetail() {
                   </p>
                </div>
 
+               <div className="space-y-2">
+                  <Label className="font-semibold text-[13px] uppercase text-foreground tracking-wider">Batas Kirim Link HP</Label>
+                  <Input
+                     type="date"
+                     className="h-14 border-none bg-muted font-semibold rounded-2xl px-6 text-base shadow-inner"
+                     value={paxReturnForm.hpDeadline}
+                     onChange={(e) => setPaxReturnForm(f => ({ ...f, hpDeadline: e.target.value }))}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {paxReturnForm.hpDeadline
+                      ? "Batas manual yang kamu tentukan."
+                      : hpDeadlineOf(paxReturnForm.date)
+                        ? `Kosongkan untuk otomatis: ${format(hpDeadlineOf(paxReturnForm.date)!, "dd MMMM yyyy")} (${HP_LEAD_DAYS} hari sebelum tiba).`
+                        : `Kosongkan untuk otomatis: ${HP_LEAD_DAYS} hari sebelum tanggal tiba.`}
+                  </p>
+               </div>
+
                <div className="flex gap-4">
 
                   <Button variant="outline" className="flex-1 h-14 rounded-2xl font-semibold text-base" onClick={() => setIsPaxReturnOpen(false)}>
@@ -2011,7 +2041,7 @@ export default function BatchDetail() {
 
                   <Button
                      className="flex-1 h-14 rounded-2xl font-semibold text-base bg-primary hover:bg-primary/90"
-                     disabled={!paxReturnForm.date}
+                     disabled={!paxReturnForm.date && !paxReturnForm.hpDeadline}
                      onClick={savePaxReturn}
                   >
                      Simpan
