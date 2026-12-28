@@ -6,6 +6,8 @@ import { format, startOfMonth, addMonths, endOfMonth, eachDayOfInterval, isSameM
 
 import { id as localeId } from "date-fns/locale";
 
+const HP_LEAD_DAYS = 10;
+
 import {
 
   Users,
@@ -767,6 +769,7 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
           if (activity.activityType === "berangkat") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-blue-600 text-white", label: "Brkt" };
           else if (activity.activityType === "pulang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-500 text-white", label: "Plng" };
           else if (activity.activityType === "pulang_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-600 text-white", label: "Plng" };
+          else if (activity.activityType === "beli_hp_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-600 text-white", label: "Beli" };
           else if (activity.activityType === "pembelian_unit") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-500 text-white", label: "Beli" };
           else if (activity.activityType === "transfer_uang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-purple-500 text-white", label: "TfU" };
           else if (activity.activityType === "pelunasan_biaya") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-rose-500 text-white", label: "Lns" };
@@ -801,7 +804,7 @@ function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onT
 
   const typeLabel = activity.label || activity.activityType.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
 
-  const displayLocation = activity.activityType === "pulang_pax"
+  const displayLocation = (activity.activityType === "pulang_pax" || activity.activityType === "beli_hp_pax")
     ? (activity.route || activity.batch.city || activity.batch.country || "Pulang")
     : activity.batch.city && activity.batch.country
       ? `${activity.batch.city}, ${activity.batch.country}`
@@ -880,7 +883,7 @@ function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onT
 
               <p className="font-black text-lg text-black">{typeLabel} {displayLocation}</p>
 
-              <p className="font-bold text-base text-black/70">{maskName(activity.profile?.name || "Jastiper")}</p>
+              <p className="font-bold text-base text-black/70">{activity.travelerName ? maskName(activity.travelerName) : maskName(activity.profile?.name || "Jastiper")}</p>
 
             </div>
 
@@ -923,7 +926,7 @@ export default function Dashboard() {
   const [sortConfig, setSortConfig] = useState<{ key: string, direction: "asc" | "desc" } | null>({ key: "default", direction: "asc" });
 
   const [countryFilter, setCountryFilter] = useState<string>("all");
-  const [activityFilter, setActivityFilter] = useState<"all" | "berangkat" | "pulang" | "pembelian_unit" | "transfer_uang" | "pelunasan_biaya">("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "berangkat" | "pulang" | "pulang_pax" | "beli_hp_pax" | "pembelian_unit" | "transfer_uang" | "pelunasan_biaya">("all");
   const [currentPage, setCurrentPage] = useState(1);
 
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -1126,6 +1129,7 @@ export default function Dashboard() {
 
       const showBerangkat = activityFilter === "all" || activityFilter === "berangkat";
       const showPulang = activityFilter === "all" || activityFilter === "pulang";
+      const showBeliHp = activityFilter === "all" || activityFilter === "beli_hp_pax";
       const showPembelian = activityFilter === "all" || activityFilter === "pembelian_unit";
       const showTransfer = activityFilter === "all" || activityFilter === "transfer_uang";
       const showPelunasan = activityFilter === "all" || activityFilter === "pelunasan_biaya";
@@ -1141,6 +1145,11 @@ export default function Dashboard() {
         if (!isSameDay(evDate, date)) return;
         if (ev.type === "pulang_pax") {
           if (showPulang) activities.push({ batch, profile, activityDate: evDate, activityType: "pulang_pax", label: "Pulang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+          const deadline = ev.hpDeadline || (ev.date ? format(subDays(new Date(ev.date), HP_LEAD_DAYS), "yyyy-MM-dd") : "");
+          if (deadline && !ev.isCompleted) {
+            const dlDate = new Date(deadline);
+            if (isSameDay(dlDate, date) && showBeliHp) activities.push({ batch, profile, activityDate: dlDate, activityType: "beli_hp_pax", label: "Beli HP", isCompleted: false, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+          }
           return;
         }
         if ((ev.type === "transfer_uang" || ev.type === "pembelian_unit" || ev.type === "pelunasan_biaya")) {
@@ -1354,6 +1363,7 @@ export default function Dashboard() {
                 { id: "all", label: "Semua", color: "text-black", hover: "hover:bg-white", always: true },
                 { id: "berangkat", label: "Berangkat", color: "text-blue-600", hover: "hover:bg-blue-50", always: true },
                 { id: "pulang", label: "Pulang", color: "text-emerald-700", hover: "hover:bg-emerald-50", always: true },
+                { id: "beli_hp_pax", label: "Beli HP", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pulang_pax" && (e.hpDeadline || e.date))) },
                 { id: "pembelian_unit", label: "Pembelian Unit", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pembelian_unit" && e.date)) },
                 { id: "transfer_uang", label: "Transfer Uang", color: "text-purple-600", hover: "hover:bg-purple-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "transfer_uang" && e.date)) },
                 { id: "pelunasan_biaya", label: "Pelunasan Biaya", color: "text-rose-600", hover: "hover:bg-rose-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pelunasan_biaya" && e.date)) }
