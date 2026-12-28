@@ -766,11 +766,14 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
 
           if (activity.activityType === "berangkat") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-blue-600 text-white", label: "Brkt" };
           else if (activity.activityType === "pulang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-500 text-white", label: "Plng" };
+          else if (activity.activityType === "pulang_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-600 text-white", label: "Plng" };
           else if (activity.activityType === "pembelian_unit") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-500 text-white", label: "Beli" };
           else if (activity.activityType === "transfer_uang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-purple-500 text-white", label: "TfU" };
           else if (activity.activityType === "pelunasan_biaya") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-rose-500 text-white", label: "Lns" };
 
-          return (<div key={idx} className={cn("px-1 sm:px-2 py-1 rounded-lg text-[10px] font-semibold border truncate transition-transform active:scale-95", config.color)}><span className="sm:hidden">{config.label}</span><span className="hidden sm:inline">{config.label}: {maskName(activity.profile?.name || "Jastiper")}</span></div>);
+          const cellPerson = activity.travelerName ? maskName(activity.travelerName) : maskName(activity.profile?.name || "Jastiper");
+
+          return (<div key={idx} className={cn("px-1 sm:px-2 py-1 rounded-lg text-[10px] font-semibold border truncate transition-transform active:scale-95", config.color)}><span className="sm:hidden">{config.label}</span><span className="hidden sm:inline">{config.label}: {cellPerson}</span></div>);
 
         })}
 
@@ -798,9 +801,12 @@ function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onT
 
   const typeLabel = activity.label || activity.activityType.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
 
-  const displayLocation = activity.batch.city && activity.batch.country
-    ? `${activity.batch.city}, ${activity.batch.country}`
-    : activity.batch.country || "Trip";
+  const displayLocation = activity.activityType === "pulang_pax"
+    ? (activity.route || activity.batch.city || activity.batch.country || "Pulang")
+    : activity.batch.city && activity.batch.country
+      ? `${activity.batch.city}, ${activity.batch.country}`
+      : activity.batch.country || "Trip";
+  const personName = activity.travelerName ? maskName(activity.travelerName) : maskName(activity.profile?.name || "Jastiper");
   const unitCount = activity.batch.unitCount || 0;
 
   const handleClick = () => {
@@ -839,7 +845,7 @@ function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onT
 
           <div className="flex items-center gap-3">
 
-            <span className={cn("font-black text-base", isDone ? "text-black/60" : "text-black")}>{maskName(activity.profile?.name || "Jastiper")}</span>
+            <span className={cn("font-black text-base", isDone ? "text-black/60" : "text-black")}>{personName}</span>
 
             <span className="text-black/40">•</span>
 
@@ -1124,17 +1130,23 @@ export default function Dashboard() {
       const showTransfer = activityFilter === "all" || activityFilter === "transfer_uang";
       const showPelunasan = activityFilter === "all" || activityFilter === "pelunasan_biaya";
 
-      if (showBerangkat && isSameDay(dep, date)) activities.push({ batch, profile, activityDate: dep, activityType: "berangkat", label: "Berangkat" });
-      if (showPulang && isSameDay(ret, date)) activities.push({ batch, profile, activityDate: ret, activityType: "pulang", label: "Pulang ke Indo" });
+      const hasPaxSchedule = (batch.optionalEvents || []).some((ev: any) => ev.type === "pulang_pax" && ev.date);
 
-      (batch.optionalEvents || []).forEach((ev: any) => {
+      if (showBerangkat && isSameDay(dep, date)) activities.push({ batch, profile, activityDate: dep, activityType: "berangkat", label: "Berangkat" });
+      if (showPulang && !hasPaxSchedule && isSameDay(ret, date)) activities.push({ batch, profile, activityDate: ret, activityType: "pulang", label: "Pulang ke Indo" });
+
+      (batch.optionalEvents || []).forEach((ev: any, evIdx: number) => {
         if (!ev.date) return;
         const evDate = new Date(ev.date);
         if (!isSameDay(evDate, date)) return;
+        if (ev.type === "pulang_pax") {
+          if (showPulang) activities.push({ batch, profile, activityDate: evDate, activityType: "pulang_pax", label: "Pulang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+          return;
+        }
         if ((ev.type === "transfer_uang" || ev.type === "pembelian_unit" || ev.type === "pelunasan_biaya")) {
-          if (ev.type === "transfer_uang" && showTransfer) activities.push({ batch, profile, activityDate: evDate, activityType: "transfer_uang", label: "Transfer Uang", isCompleted: ev.isCompleted, _originalDate: ev.date });
-          if (ev.type === "pembelian_unit" && showPembelian) activities.push({ batch, profile, activityDate: evDate, activityType: "pembelian_unit", label: "Pembelian Unit", isCompleted: ev.isCompleted, _originalDate: ev.date });
-          if (ev.type === "pelunasan_biaya" && showPelunasan) activities.push({ batch, profile, activityDate: evDate, activityType: "pelunasan_biaya", label: "Pelunasan Biaya", isCompleted: ev.isCompleted, _originalDate: ev.date });
+          if (ev.type === "transfer_uang" && showTransfer) activities.push({ batch, profile, activityDate: evDate, activityType: "transfer_uang", label: "Transfer Uang", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx });
+          if (ev.type === "pembelian_unit" && showPembelian) activities.push({ batch, profile, activityDate: evDate, activityType: "pembelian_unit", label: "Pembelian Unit", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx });
+          if (ev.type === "pelunasan_biaya" && showPelunasan) activities.push({ batch, profile, activityDate: evDate, activityType: "pelunasan_biaya", label: "Pelunasan Biaya", isCompleted: ev.isCompleted, _originalDate: ev.date, _eventIndex: evIdx });
         }
       });
     });
@@ -1160,7 +1172,9 @@ export default function Dashboard() {
     } else {
       // optional event: toggle isCompleted
       const currentEvents = activity.batch.optionalEvents || [];
-      const idx = currentEvents.findIndex((e: any) => e.date === activity._originalDate && e.type === activity.activityType);
+      const idx = typeof activity._eventIndex === "number"
+        ? activity._eventIndex
+        : currentEvents.findIndex((e: any) => e.date === activity._originalDate && e.type === activity.activityType);
       if (idx === -1) { toast({ title: "Event tidak ditemukan", variant: "destructive" }); return; }
       const updatedEvents = [...currentEvents];
       updatedEvents[idx] = { ...updatedEvents[idx], isCompleted: !updatedEvents[idx].isCompleted };
@@ -1254,11 +1268,18 @@ export default function Dashboard() {
 
   const totalPages = Math.ceil(getFilteredJastipers().length / itemsPerPage);
 
+  const matchesActivityFilter = (a: any) =>
+    activityFilter === "all"
+      ? true
+      : activityFilter === "pulang"
+        ? (a.activityType === "pulang" || a.activityType === "pulang_pax")
+        : a.activityType === activityFilter;
+
   const currentActivities = (viewMode === "monthly" && selectedDay)
-    ? getActivitiesForDate(selectedDay).filter(a => (activityFilter === "all" || a.activityType === activityFilter) && !isActivityDone(a))
+    ? getActivitiesForDate(selectedDay).filter(a => matchesActivityFilter(a) && !isActivityDone(a))
     : eachDayOfInterval({ start: viewMode === "weekly" ? weekStart : monthStart, end: viewMode === "weekly" ? weekEnd : monthEnd })
         .flatMap(d => getActivitiesForDate(d))
-        .filter(a => (activityFilter === "all" || a.activityType === activityFilter) && !isActivityDone(a));
+        .filter(a => matchesActivityFilter(a) && !isActivityDone(a));
 
 
 
