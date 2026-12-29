@@ -741,6 +741,11 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
 
   const isSelected = selectedDay && isSameDay(day, selectedDay);
 
+  // Kalender bulanan hanya menampilkan hari bulan itu; hari bulan lain jadi sel kosong.
+  if (viewMode === "monthly" && !isCurrentMonth) {
+    return <div className="min-h-[62px] sm:min-h-[100px] rounded-lg sm:rounded-xl bg-slate-50/60 border border-slate-100" />;
+  }
+
   return (
 
     <div onClick={onClick} className={cn("min-h-[62px] sm:min-h-[100px] p-1 sm:p-3 border rounded-lg sm:rounded-xl transition-all cursor-pointer hover:bg-blue-50/50 group relative", isToday(day) ? "bg-blue-50 border-blue-200 ring-1 ring-blue-200" : "bg-white border-slate-200", !isCurrentMonth && "opacity-40", viewMode === "weekly" && "min-h-[120px]", isSelected && "bg-blue-100 border-blue-400 ring-2 ring-blue-300")}>
@@ -1420,7 +1425,7 @@ export default function Dashboard() {
 
             </div>
 
-            <Card className="border-none shadow-soft bg-white rounded-[2.5rem] overflow-hidden ring-1 ring-slate-100"><CardContent className="p-2 sm:p-6"><div className="grid grid-cols-7 gap-1 sm:gap-3">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="text-center text-[10px] sm:text-sm font-black text-black uppercase tracking-widest pb-1 sm:pb-4">{day}</div>)}{calendarDays.map((day) => <CalendarDay key={day.toISOString()} day={day} activities={getActivitiesForDate(day)} onClick={() => { setSelectedDay(selectedDay && isSameDay(day, selectedDay) ? null : day); }} isCurrentMonth={isSameMonth(day, currentDate)} viewMode={viewMode} selectedDay={selectedDay} maskName={maskName} isActivityDone={isActivityDone} />)}</div></CardContent></Card>
+            <Card className="border-none shadow-soft bg-white rounded-[2.5rem] overflow-hidden ring-1 ring-slate-100"><CardContent className="p-2 sm:p-6"><div className="grid grid-cols-7 gap-1 sm:gap-3">{["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"].map((day) => <div key={day} className="text-center text-[10px] sm:text-sm font-black text-black uppercase tracking-widest pb-1 sm:pb-4">{day}</div>)}{calendarDays.map((day) => <CalendarDay key={day.toISOString()} day={day} activities={viewMode === "monthly" && !isSameMonth(day, currentDate) ? [] : getActivitiesForDate(day)} onClick={() => { setSelectedDay(selectedDay && isSameDay(day, selectedDay) ? null : day); }} isCurrentMonth={isSameMonth(day, currentDate)} viewMode={viewMode} selectedDay={selectedDay} maskName={maskName} isActivityDone={isActivityDone} />)}</div></CardContent></Card>
 
           </div>
 
