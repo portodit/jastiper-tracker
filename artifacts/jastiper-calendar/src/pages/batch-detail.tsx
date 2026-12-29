@@ -1256,7 +1256,7 @@ export default function BatchDetail() {
                   <Clock className="h-3.5 w-3.5 text-primary" />
                   Durasi
                 </dt>
-                <dd className="font-bold text-foreground text-sm">{batch.totalDays || differenceInDays(new Date(batch.returnDate), new Date(batch.departureDate))} Hari</dd>
+                <dd className="font-bold text-foreground text-sm">{batch.totalDays || Math.max(1, differenceInDays(new Date(batch.returnDate), new Date(batch.departureDate)))} Hari</dd>
               </div>
             </dl>
           </div>

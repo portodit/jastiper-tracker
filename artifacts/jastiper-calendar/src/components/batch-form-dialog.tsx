@@ -144,28 +144,32 @@ function MultiStoreInput({
   );
 }
 
-function DatePicker({ 
-  value, 
-  onChange, 
+function DatePicker({
+  value,
+  onChange,
   placeholder = "Pilih tanggal",
-  disabledDays
-}: { 
-  value: string; 
+  disabledDays,
+  disabled
+}: {
+  value: string;
   onChange: (val: string) => void;
   placeholder?: string;
   disabledDays?: (date: Date) => boolean;
+  disabled?: boolean;
 }) {
   const dateValue = value ? parseISO(value) : undefined;
-  
+
   return (
     <Popover>
       <PopoverTrigger asChild>
         <Button
           variant={"outline"}
+          disabled={disabled}
           className={cn(
             "h-12 w-full justify-start text-left font-medium text-sm rounded-xl border-input hover:bg-slate-50 transition-all",
             !value && "text-muted-foreground",
-            value && "border-primary/30 bg-primary/5 text-black font-bold"
+            value && "border-primary/30 bg-primary/5 text-black font-bold",
+            disabled && "opacity-60 cursor-not-allowed hover:bg-white"
           )}
         >
           <Calendar className="mr-2 h-4 w-4 text-black" />
@@ -225,6 +229,9 @@ export function BatchFormDialog({ open, onOpenChange, editBatch }: BatchFormDial
   const [companionDropdownOpen, setCompanionDropdownOpen] = useState(false);
   // Keberangkatan bareng atau tiap orang beda tanggal (muncul kalau pax > 2 / unit > 2)
   const [departureMode, setDepartureMode] = useState<"bersama" | "beda_beda">("bersama");
+  // Pulang di tanggal yang sama dengan berangkat, atau di tanggal lain
+  const [sameDayTrip, setSameDayTrip] = useState(false);
+  const [prevReturnDate, setPrevReturnDate] = useState("");
   const [formData, setFormData] = useState({
     profileId: "",
     newJastiperName: "",
@@ -374,6 +381,8 @@ export function BatchFormDialog({ open, onOpenChange, editBatch }: BatchFormDial
       setEditProfileInstagram(editProfile?.instagram || "");
       setEditProfileThreads(editProfile?.threadsUsername || "");
       setJastiperMode("existing");
+      setSameDayTrip(!!editBatch.departureDate && editBatch.departureDate === editBatch.returnDate);
+      setPrevReturnDate(editBatch.returnDate || "");
     } else if (!open) {
       // Reset form when closed
       setFormData({
@@ -404,6 +413,8 @@ export function BatchFormDialog({ open, onOpenChange, editBatch }: BatchFormDial
       setSelectedCompanions([]);
       setCompanionSearch("");
       setCompanionDropdownOpen(false);
+      setSameDayTrip(false);
+      setPrevReturnDate("");
     }
   }, [editBatch, open]);
 
@@ -1192,25 +1203,70 @@ ${formData.notes}`,
           </div>
 
           <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-[11px] font-bold uppercase tracking-widest text-black ml-1">Durasi Perjalanan</label>
+              <div className="grid grid-cols-2 gap-2 w-full sm:w-[360px]">
+                {[
+                  { id: "sama" as const, label: "Tanggal Sama", desc: "Berangkat & pulang hari yang sama" },
+                  { id: "beda" as const, label: "Tanggal Berbeda", desc: "Ada selisih beberapa hari" },
+                ].map((opt) => {
+                  const active = opt.id === "sama" ? sameDayTrip : !sameDayTrip;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        if (opt.id === "sama") {
+                          setPrevReturnDate(formData.returnDate);
+                          setSameDayTrip(true);
+                          setFormData({ ...formData, returnDate: formData.departureDate });
+                        } else {
+                          setSameDayTrip(false);
+                          setFormData({ ...formData, returnDate: prevReturnDate });
+                        }
+                      }}
+                      className={cn(
+                        "text-left px-3 py-2 rounded-xl border-2 transition-all",
+                        active
+                          ? "border-primary bg-primary/5"
+                          : "border-muted bg-white hover:border-primary/40"
+                      )}
+                    >
+                      <span className={cn("block text-[11px] font-black uppercase tracking-wide", active ? "text-primary" : "text-black/60")}>
+                        {opt.label}
+                      </span>
+                      <span className="block text-[10px] text-black/50 leading-tight">{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-[11px] font-bold uppercase tracking-widest text-black ml-1 flex items-center gap-1.5"><Calendar className="w-3 h-3 text-black" /> Berangkat</label>
-                <DatePicker 
-                  value={formData.departureDate} 
-                  onChange={(val) => setFormData({ ...formData, departureDate: val })}
+                <DatePicker
+                  value={formData.departureDate}
+                  onChange={(val) => setFormData(sameDayTrip ? { ...formData, departureDate: val, returnDate: val } : { ...formData, departureDate: val })}
                   placeholder="25/05/2026"
                 />
               </div>
               <div className="space-y-2">
                 <label className="text-[11px] font-bold uppercase tracking-widest text-black ml-1 flex items-center gap-1.5"><Calendar className="w-3 h-3 text-black" /> Pulang</label>
-                <DatePicker 
-                  value={formData.returnDate} 
-                  onChange={(val) => setFormData({ ...formData, returnDate: val })}
-                  placeholder="30/05/2026"
+                <DatePicker
+                  value={formData.returnDate}
+                  onChange={(val) => { setPrevReturnDate(val); setFormData({ ...formData, returnDate: val }); }}
+                  placeholder={sameDayTrip ? "Sama dengan berangkat" : "30/05/2026"}
+                  disabled={sameDayTrip}
                   disabledDays={(date) => formData.departureDate ? isBefore(date, startOfDay(parseISO(formData.departureDate))) : false}
                 />
               </div>
             </div>
+            {sameDayTrip && (
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-primary/5 text-black border border-primary/20">
+                <Calendar className="w-4 h-4 text-primary" />
+                <p className="text-[10px] font-black uppercase">Perjalanan 1 hari — berangkat &amp; pulang di tanggal yang sama</p>
+              </div>
+            )}
             {isDateLogicInvalid && (
               <div className="flex items-center gap-2 p-3 rounded-xl bg-destructive/10 text-destructive border border-destructive/20 animate-in shake-in duration-300">
                 <AlertTriangle className="w-4 h-4" />
