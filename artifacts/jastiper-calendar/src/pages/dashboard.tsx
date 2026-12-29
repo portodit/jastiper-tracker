@@ -769,7 +769,7 @@ function CalendarDay({ day, isCurrentMonth, onClick, activities, viewMode, selec
           if (activity.activityType === "berangkat") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-blue-600 text-white", label: "Brkt" };
           else if (activity.activityType === "pulang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-500 text-white", label: "Plng" };
           else if (activity.activityType === "pulang_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-emerald-600 text-white", label: "Plng" };
-          else if (activity.activityType === "beli_hp_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-600 text-white", label: "Beli" };
+          else if (activity.activityType === "beli_hp_pax") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-600 text-white", label: "Kirim" };
           else if (activity.activityType === "pembelian_unit") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-amber-500 text-white", label: "Beli" };
           else if (activity.activityType === "transfer_uang") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-purple-500 text-white", label: "TfU" };
           else if (activity.activityType === "pelunasan_biaya") config = { color: done ? "bg-slate-300 text-slate-700 line-through" : "bg-rose-500 text-white", label: "Lns" };
@@ -860,6 +860,14 @@ function ActivityItem({ activity, onToggleDone, maskName }: { activity: any; onT
             <div className={cn("whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 hover-elevate border-transparent shadow-xs border-none font-black text-[10px] uppercase tracking-tight", isDone ? "bg-slate-100 text-slate-600" : "bg-blue-100 text-blue-700")}>{displayLocation}</div>
             <div className={cn("whitespace-nowrap inline-flex items-center rounded-md border px-2.5 py-0.5 transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 hover-elevate border-transparent shadow-xs border-none font-black text-[10px] uppercase tracking-tight", isDone ? "bg-slate-100 text-slate-600" : "bg-orange-100 text-orange-700")}>{unitCount} UNIT</div>
           </div>
+
+          {(activity.activityType === "beli_hp_pax" || activity.activityType === "pulang_pax") && (
+            <p className="mt-1.5 text-[10px] font-semibold text-black/40">
+              {activity.activityType === "beli_hp_pax"
+                ? "Batas beli & kirim HP (tanggal berangkat orang ini)"
+                : "Jadwal tiba orang ini"}
+            </p>
+          )}
 
         </div>
 
@@ -1149,7 +1157,7 @@ export default function Dashboard() {
           if (deadline && !ev.isCompleted) {
             const [dy, dm, dd] = deadline.split("-").map(Number);
             const dlDate = new Date(dy, dm - 1, dd);
-            if (isSameDay(dlDate, date) && showBeliHp) activities.push({ batch, profile, activityDate: dlDate, activityType: "beli_hp_pax", label: "Beli HP", isCompleted: false, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
+            if (isSameDay(dlDate, date) && showBeliHp) activities.push({ batch, profile, activityDate: dlDate, activityType: "beli_hp_pax", label: "Kirim HP", isCompleted: false, _originalDate: ev.date, _eventIndex: evIdx, travelerName: ev.travelerName, companionId: ev.companionId, route: ev.notes });
           }
           return;
         }
@@ -1367,7 +1375,7 @@ export default function Dashboard() {
                 { id: "all", label: "Semua", color: "text-black", hover: "hover:bg-white", always: true },
                 { id: "berangkat", label: "Berangkat", color: "text-blue-600", hover: "hover:bg-blue-50", always: true },
                 { id: "pulang", label: "Pulang", color: "text-emerald-700", hover: "hover:bg-emerald-50", always: true },
-                { id: "beli_hp_pax", label: "Beli HP", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pulang_pax" && (e.hpDeadline || e.date))) },
+                { id: "beli_hp_pax", label: "Kirim HP", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pulang_pax" && (e.hpDeadline || e.date))) },
                 { id: "pembelian_unit", label: "Pembelian Unit", color: "text-amber-600", hover: "hover:bg-amber-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pembelian_unit" && e.date)) },
                 { id: "transfer_uang", label: "Transfer Uang", color: "text-purple-600", hover: "hover:bg-purple-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "transfer_uang" && e.date)) },
                 { id: "pelunasan_biaya", label: "Pelunasan Biaya", color: "text-rose-600", hover: "hover:bg-rose-50", check: batches.some(b => (b.optionalEvents || []).some(e => e.type === "pelunasan_biaya" && e.date)) }
