@@ -114,6 +114,8 @@ import {
 
 import { useToast } from "@/hooks/use-toast";
 
+import { useIsOfficer } from "@/hooks/use-auth";
+
 import { cn, batchSeq } from "@/lib/utils";
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -342,6 +344,8 @@ function ChatRoom() {
 
   const { toast } = useToast();
 
+  const isOfficer = useIsOfficer();
+
   const [isExpanded, setIsExpanded] = useState(false);
 
   const [mode, setMode] = useState<"pax" | "unit">("pax");
@@ -439,7 +443,9 @@ function ChatRoom() {
           }
         },
         onError: (err: any) => {
-          toast({ title: err?.error || "Gagal memproses AI", variant: "destructive" });
+          const message = err?.error || "Gagal memproses AI";
+          pushBot(`⚠️ ${message}`);
+          toast({ title: message, variant: "destructive" });
         },
       },
     );
@@ -477,17 +483,17 @@ function ChatRoom() {
 
     return (
 
-      <div className="fixed bottom-8 right-8 z-[60] group" onClick={() => setIsExpanded(true)}>
+      <div className="fixed bottom-4 right-4 sm:bottom-8 sm:right-8 z-40 group" onClick={() => setIsExpanded(true)}>
 
-        <div className="absolute -top-12 right-0 bg-white px-4 py-2 rounded-xl shadow-xl border border-indigo-100 opacity-0 group-hover:opacity-100 transition-all transform translate-y-2 group-hover:translate-y-0 whitespace-nowrap">
+        <div className="hidden sm:block absolute -top-12 right-0 bg-white px-4 py-2 rounded-xl shadow-xl border border-indigo-100 opacity-0 group-hover:opacity-100 transition-all transform translate-y-2 group-hover:translate-y-0 whitespace-nowrap">
 
            <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">Klik untuk Chat AI</p>
 
         </div>
 
-        <Button className="w-16 h-16 rounded-full shadow-2xl shadow-primary/40 flex items-center justify-center animate-in zoom-in-50 duration-300">
+        <Button className="w-12 h-12 sm:w-16 sm:h-16 rounded-full shadow-2xl shadow-primary/40 flex items-center justify-center animate-in zoom-in-50 duration-300">
 
-           <Sparkles className="w-7 h-7" />
+           <Sparkles className="w-6 h-6 sm:w-7 sm:h-7" />
 
         </Button>
 
@@ -499,9 +505,9 @@ function ChatRoom() {
 
   return (
 
-    <Card className="fixed bottom-8 right-8 z-[60] w-[440px] border-none shadow-2xl bg-white rounded-[2.5rem] ring-1 ring-slate-200 overflow-hidden flex flex-col h-[600px] animate-in slide-in-from-bottom-5 duration-300">
+    <Card className="fixed inset-x-3 bottom-3 z-40 flex flex-col overflow-hidden border-none bg-white shadow-2xl ring-1 ring-slate-200 w-auto h-[75dvh] max-h-[calc(100dvh-1.5rem)] rounded-[1.75rem] pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-bottom-5 duration-300 sm:inset-x-auto sm:bottom-8 sm:right-8 sm:w-[440px] sm:h-[600px] sm:max-h-[600px] sm:rounded-[2.5rem]">
 
-      <div className="bg-indigo-600 px-6 py-4 border-b border-indigo-700 flex items-center justify-between shadow-lg">
+      <div className="bg-indigo-600 px-4 sm:px-6 py-4 border-b border-indigo-700 flex items-center justify-between shadow-lg shrink-0">
 
         <div className="flex items-center gap-3">
 
@@ -513,7 +519,7 @@ function ChatRoom() {
 
         <div className="flex items-center gap-2 relative z-10">
 
-           <Badge className="bg-indigo-400/30 text-white border-none text-[10px] font-black uppercase tracking-tighter">Online</Badge>
+           <Badge className="hidden sm:inline-flex bg-indigo-400/30 text-white border-none text-[10px] font-black uppercase tracking-tighter">Online</Badge>
 
            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-white hover:bg-white/10" onClick={() => setIsExpanded(false)}><X className="w-4 h-4" /></Button>
 
@@ -521,7 +527,7 @@ function ChatRoom() {
 
       </div>
 
-      <div className="px-5 pt-4 pb-2 bg-white border-b border-slate-100 space-y-3">
+      <div className="px-4 sm:px-5 pt-4 pb-2 bg-white border-b border-slate-100 space-y-3 shrink-0">
 
         <div className="grid grid-cols-2 gap-2">
 
@@ -564,7 +570,7 @@ function ChatRoom() {
 
       </div>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-4 custom-scrollbar bg-slate-50/30">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 custom-scrollbar bg-slate-50/30">
 
         {messages.map((m) => (
 
@@ -582,7 +588,7 @@ function ChatRoom() {
 
       </div>
 
-      <div className="p-4 bg-white border-t border-slate-100 flex gap-3 items-end">
+      <div className="p-3 sm:p-4 bg-white border-t border-slate-100 flex gap-3 items-end shrink-0">
 
         <Textarea
           placeholder={mode === "pax" ? "Contoh: Adit mau ke China, kota Nantong..." : "Contoh: iPhone 13 256GB Starlight, IMEI 35147..., 2800 RMB"}
@@ -598,7 +604,7 @@ function ChatRoom() {
 
       <Dialog open={isConfirmOpen} onOpenChange={setIsConfirmOpen}>
 
-        <DialogContent className="rounded-[2.5rem] p-8 max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="rounded-[1.75rem] sm:rounded-[2.5rem] p-5 sm:p-8 max-w-lg max-h-[85vh] overflow-y-auto">
 
           <DialogHeader><DialogTitle className="text-2xl font-black text-black">Konfirmasi Data AI</DialogTitle></DialogHeader>
 
@@ -609,21 +615,22 @@ function ChatRoom() {
               {mode === "pax" ? (
                 <>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{order.name || "-"}</p></div>
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{order.city || "-"}<span className="text-xs font-bold text-slate-500"> · {order.country || "-"}</span></p></div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{order.departureDate || "-"}</p></div>
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{order.returnDate || "-"}</p></div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Metode</p><p className="font-black text-black text-xs uppercase">{order.method || "-"}</p></div>
                     <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Kuota / PAX</p><p className="font-black text-black text-xs uppercase">{order.quota || 0} unit · {order.paxNames?.length || 0} pax</p></div>
                   </div>
 
+                  {(order.source || order.feeTotal != null || order.dusTotal != null || order.ongkirLuar != null || order.ongkirIndo != null || order.pajak != null || order.exchangeRate != null || order.paxNames?.length > 0) && (
                   <div className="p-3 rounded-2xl bg-slate-50 border text-xs font-bold text-slate-600 space-y-1">
                     {order.source && <p>Sumber: {order.source}</p>}
                     {order.feeTotal != null && <p>Fee Jastip: {rp(order.feeTotal)} {order.feePaid ? `(DP ${rp(order.feePaid)})` : "(belum dibayar)"}</p>}
@@ -634,6 +641,7 @@ function ChatRoom() {
                     {order.exchangeRate != null && <p>Kurs RMB: Rp {Number(order.exchangeRate).toLocaleString("id-ID")}</p>}
                     {order.paxNames?.length > 0 && <p>Kawan: {order.paxNames.join(", ")}</p>}
                   </div>
+                  )}
 
                   <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
                     Batch ini dibuat tanpa data unit HP. Unit HP bisa ditambahkan setelahnya lewat mode "Tambah Unit HP".
@@ -657,9 +665,19 @@ function ChatRoom() {
                 </>
               )}
 
-              <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" disabled={saveOrder.isPending} onClick={handleSave}>
-                {saveOrder.isPending ? "Menyimpan..." : "Proses & Masukkan ke Sistem"}
-              </Button>
+              <div className="sticky bottom-0 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-3 pb-1 bg-white border-t border-slate-100 space-y-3">
+
+                {isOfficer && (
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                    Data sudah terbaca, tapi menyimpan ke sistem hanya bisa dilakukan admin. Salin datanya ke admin.
+                  </div>
+                )}
+
+                <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" disabled={saveOrder.isPending || isOfficer} onClick={handleSave}>
+                  {saveOrder.isPending ? "Menyimpan..." : "Proses & Masukkan ke Sistem"}
+                </Button>
+
+              </div>
 
             </div>
 
