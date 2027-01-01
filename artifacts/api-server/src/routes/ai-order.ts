@@ -156,6 +156,9 @@ const NAME_STOP = new Set([
   "store", "fee", "jastip", "dp", "dus", "ongkir", "pajak", "rmb", "kurs", "sumber", "toko",
   "username", "instagram", "wa", "whatsapp", "batch", "dari", "untuk", "yang", "adalah",
   "dengan", "dan", "di", "ke", "sudah", "data",
+  // metode pengiriman & isi barang sering menempel setelah nama
+  "kirim", "kirimhp", "hp", "handphone", "pengiriman", "barang", "cek", "resi", "rencana",
+  "info", "catatan", "sampai", "tiba",
 ]);
 
 const CITY_STOP = new Set([
@@ -163,6 +166,7 @@ const CITY_STOP = new Set([
   "tanggal", "trip", "berangkat", "pulang", "kuota", "kapasitas", "unit", "pax", "orang",
   "metode", "pembelian", "fee", "jastip", "dp", "dus", "ongkir", "pajak", "rmb", "kurs",
   "sumber", "toko", "username", "instagram", "wa", "whatsapp", "batch", "nama",
+  "kirim", "kirimhp", "hp", "handphone", "pengiriman", "barang", "cek", "rencana",
 ]);
 
 /** Buang sisa label yang menempel: potong di kata kunci pertama yang ketemu. */
@@ -173,7 +177,7 @@ function cutAtStopWords(value: string, stop: Set<string>): string {
     if (!word) continue;
     const key = word.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (stop.has(key)) break;
-    out.push(word);
+    out.push(word.replace(/[^\w'.-]+$/, ""));
   }
   return out.join(" ").replace(/[\s,;:.-]+$/, "").trim();
 }
@@ -443,10 +447,25 @@ Aturan:
 Kalau tidak ada isinya, null.`;
 }
 
-async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
-  if (!OPENROUTER_API_KEY) return [];
+/**
+ * Error yang menandai layanan AI tidak bisa dihubungi (kunci kosong, timeout,
+ * atau OpenRouter menolak). Dipisah dari error lain supaya route bisa
+ * membalas pesan yang jelas, bukan "data kurang" yang menyesatkan.
+ */
+class AiUnavailableError extends Error {}
+
+/**
+ * Panggil OpenRouter dengan batas waktu. Tanpa timeout, koneksi yang menggantung
+ * membuat request menggantung 10+ detik lalu mengembalikan hasil kosong.
+ */
+async function callOpenRouter(prompt: string, maxTokens = 1200): Promise<string> {
+  if (!OPENROUTER_API_KEY) {
+    throw new AiUnavailableError("OPENROUTER_API_KEY belum diatur di server");
+  }
+
+  let res: Response;
   try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${OPENROUTER_API_KEY}`,
@@ -456,14 +475,36 @@ async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
       },
       body: JSON.stringify({
         model: MODEL,
-        messages: [{ role: "user", content: unitPrompt(text) }],
-        max_tokens: 1200,
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: maxTokens,
         temperature: 0.1,
       }),
+      signal: AbortSignal.timeout(20000),
     });
-    const data = await res.json() as any;
-    let content = data.choices?.[0]?.message?.content || "{}";
-    content = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+  } catch (err) {
+    console.error("[AI] gagal menghubungi OpenRouter:", err);
+    throw new AiUnavailableError(
+      `Tidak bisa menghubungi layanan AI: ${(err as Error).message || "timeout"}`,
+    );
+  }
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    console.error(`[AI] OpenRouter menolak request (${res.status}): ${detail.slice(0, 300)}`);
+    throw new AiUnavailableError(`Layanan AI menolak request (HTTP ${res.status})`);
+  }
+
+  const data = (await res.json()) as any;
+  const content = data.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new AiUnavailableError("Layanan AI tidak mengembalikan jawaban");
+  }
+  return content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+}
+
+async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
+  const content = await callOpenRouter(unitPrompt(text));
+  try {
     const parsed = JSON.parse(content);
     const units: any[] = Array.isArray(parsed.units) ? parsed.units : [];
     return units.map(u => ({
@@ -476,7 +517,7 @@ async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
       sellingPrice: typeof u.sellingPrice === "number" ? u.sellingPrice : null,
     }));
   } catch (err) {
-    console.error("[AI] unit extraction failed:", err);
+    console.error("[AI] balasan unit bukan JSON valid:", err);
     return [];
   }
 }
@@ -487,7 +528,6 @@ async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
  * masih kosong; hasil parser label tetap menang karena lebih tepercaya.
  */
 async function llmExtractOrder(text: string): Promise<Partial<ParsedOrder>> {
-  if (!OPENROUTER_API_KEY) return {};
   const prompt = `Kamu parsing data order jastiper dari teks percakapan user.
 
 Teks user:
@@ -506,25 +546,8 @@ Aturan:
 - country: "China" / "Jepang" / "Malaysia"
 - paxNames: nama orang yang ikut (bukan jastiper utama), ambil dari kurung setelah "pax"/"orang"
 Kalau tidak ada isinya, null.`;
+  const content = await callOpenRouter(prompt);
   try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "http://localhost:3000",
-        "X-Title": "Jastiper Tracker",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: [{ role: "user", content: prompt }],
-        max_tokens: 1200,
-        temperature: 0.1,
-      }),
-    });
-    const data = await res.json() as any;
-    let content = data.choices?.[0]?.message?.content || "{}";
-    content = content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     const raw = JSON.parse(content);
     const num = (v: any) => (typeof v === "number" && Number.isFinite(v) ? v : null);
     const name = raw.name ? cutAtStopWords(String(raw.name), NAME_STOP) : null;
@@ -550,7 +573,7 @@ Kalau tidak ada isinya, null.`;
       pajak: num(raw.pajak),
     };
   } catch (err) {
-    console.error("[AI] order extraction failed:", err);
+    console.error("[AI] balasan order bukan JSON valid:", err);
     return {};
   }
 }
@@ -633,7 +656,7 @@ const SaveBody = z.object({
 });
 
 // POST /api/ai/order/parse — ubah teks jadi data order terstruktur
-router.post("/ai/order/parse", async (req, res): Promise<void> => {
+router.post("/ai/order/parse", requireAuth, async (req, res): Promise<void> => {
   const parsed = ParseBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request body" });
@@ -651,9 +674,20 @@ router.post("/ai/order/parse", async (req, res): Promise<void> => {
     if (m) order.batchRef = m[1] || m[2] || null;
   }
 
-  if (mode === "unit" && order.units.length === 0) {
-    const llmUnits = await llmExtractUnits(parsed.data.unitText || text);
-    if (llmUnits.length > 0) order.units = llmUnits;
+  try {
+    if (mode === "unit" && order.units.length === 0) {
+      const llmUnits = await llmExtractUnits(parsed.data.unitText || text);
+      if (llmUnits.length > 0) order.units = llmUnits;
+    }
+  } catch (err) {
+    if (err instanceof AiUnavailableError) {
+      res.status(502).json({
+        error: "Layanan AI sedang tidak bisa dihubungi. Cek koneksi server lalu coba lagi.",
+        aiUnavailable: true,
+      });
+      return;
+    }
+    throw err;
   }
 
   const missing: string[] = [];
@@ -672,7 +706,19 @@ router.post("/ai/order/parse", async (req, res): Promise<void> => {
     };
 
     if (labelMissing().length > 0) {
-      const llm = await llmExtractOrder(text);
+      let llm: Partial<ParsedOrder>;
+      try {
+        llm = await llmExtractOrder(text);
+      } catch (err) {
+        if (err instanceof AiUnavailableError) {
+          res.status(502).json({
+            error: "Layanan AI sedang tidak bisa dihubungi. Cek koneksi server lalu coba lagi.",
+            aiUnavailable: true,
+          });
+          return;
+        }
+        throw err;
+      }
       for (const [key, value] of Object.entries(llm)) {
         if (key === "paxNames") continue;
         const current = (order as any)[key];

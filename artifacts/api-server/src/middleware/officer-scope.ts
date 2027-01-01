@@ -11,6 +11,9 @@ import { fetchUserRole, verifyToken } from "./auth";
 const OFFICER_ROUTES: Array<{ method: string; path: RegExp }> = [
   { method: "GET", path: /^\/auth\/me$/ },
 
+  // Ulasan AI untuk batch/unit — hanya mengubah teks jadi data, tidak menulis ke DB
+  { method: "POST", path: /^\/ai\/order\/parse$/ },
+
   // /jastipers
   { method: "GET", path: /^\/jastiper-profiles$/ },
   { method: "GET", path: /^\/jastiper-profiles\/summary$/ },
