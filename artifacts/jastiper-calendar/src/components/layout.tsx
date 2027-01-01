@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutGrid, Users, ShoppingBag, TrendingUp, LogOut, Package, Trophy, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserCog, CalendarCheck, Menu, X } from "lucide-react";
+import { LayoutGrid, Users, ShoppingBag, TrendingUp, LogOut, Package, PanelLeftClose, PanelLeftOpen, ShieldCheck, UserCog, CalendarCheck, Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { useState } from "react";
@@ -10,7 +10,6 @@ const navItems = [
   { href: "/jastipers", label: "Daftar Jastiper", icon: Users, adminOnly: false },
   { href: "/rekap", label: "Rekap Produk", icon: ShoppingBag, adminOnly: true },
   { href: "/penjualan", label: "Penjualan", icon: TrendingUp, adminOnly: false },
-  { href: "/sales-activity", label: "Sales Activity", icon: Trophy, adminOnly: true },
   { href: "/daily-task", label: "Daily Task", icon: CalendarCheck, adminOnly: true },
   { href: "/pengguna", label: "Pengguna", icon: UserCog, adminOnly: true },
 ];

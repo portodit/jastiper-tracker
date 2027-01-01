@@ -12,7 +12,6 @@ import RekapPage from "@/pages/rekap";
 import PenjualanPage from "@/pages/penjualan";
 import PenjualanCreatePage from "@/pages/penjualan-create";
 import Login from "@/pages/login";
-import SalesActivityPage from "@/pages/sales-activity";
 import PenggunaPage from "@/pages/pengguna";
 import DailyTaskPage from "@/pages/daily-task";
 import DailyTaskFlowPage from "@/pages/daily-task-flow";
@@ -70,7 +69,6 @@ function Router({ onLogout, user }: { onLogout: () => void; user?: { id: number;
           <Route path="/rekap" component={RekapPage} />
           <Route path="/penjualan" component={PenjualanPage} />
           <Route path="/penjualan/create" component={PenjualanCreatePage} />
-          <Route path="/sales-activity" component={SalesActivityPage} />
           <Route path="/pengguna" component={PenggunaPage} />
           <Route path="/daily-task" component={DailyTaskPage} />
           <Route path="/daily-task/:date/stage/:stage" component={DailyTaskStagePage} />
