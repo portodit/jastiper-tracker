@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import fapiaoRouter from "./fapiao";
 import jastipersRouter from "./jastipers";
 import aiRouter from "./ai";
 import aiOrderRouter from "./ai-order";
@@ -26,6 +27,7 @@ import dataVersionRouter from "./data-version";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(fapiaoRouter);
 router.use(dataVersionRouter);
 router.use(authRouter);
 router.use(targetsRouter);

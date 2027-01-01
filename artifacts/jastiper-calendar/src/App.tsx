@@ -16,6 +16,7 @@ import PenggunaPage from "@/pages/pengguna";
 import DailyTaskPage from "@/pages/daily-task";
 import DailyTaskFlowPage from "@/pages/daily-task-flow";
 import DailyTaskStagePage from "@/pages/daily-task-stage";
+import FapiaoChinaPage from "@/pages/fapiao-china";
 import { useAuth } from "@/hooks/use-auth";
 import { useLiveDataSync } from "@/hooks/use-live-sync";
 
@@ -73,6 +74,7 @@ function Router({ onLogout, user }: { onLogout: () => void; user?: { id: number;
           <Route path="/daily-task" component={DailyTaskPage} />
           <Route path="/daily-task/:date/stage/:stage" component={DailyTaskStagePage} />
           <Route path="/daily-task/:date" component={DailyTaskFlowPage} />
+          <Route path="/fapiao-china" component={FapiaoChinaPage} />
           <Route component={NotFound} />
         </Switch>
       )}
