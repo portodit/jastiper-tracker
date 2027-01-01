@@ -30,6 +30,9 @@ logs/
 # Data unggahan pengguna
 uploads/
 
+# Folder privat server (template fapiao, dll — tidak dipublish)
+private/
+
 # Sisa pekerjaan lokal
 *.bak
 *.bak2

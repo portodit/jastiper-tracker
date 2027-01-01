@@ -239,7 +239,7 @@ def main():
         if args.build and not args.skip_upload:
             print("\n=== upload ===")
             tar_path = make_tarball()
-            r.run(f"sudo mkdir -p {APP_DIR} {UPLOAD_DIR}/documents {UPLOAD_DIR}/invoices")
+            r.run(f"sudo mkdir -p {APP_DIR} {UPLOAD_DIR}/documents {UPLOAD_DIR}/invoices {APP_DIR}/private/fapiao")
             r.run(f"sudo chown -R {r.user}:{r.user} {APP_DIR}")
             r.put(tar_path, f"{APP_DIR}/jastiper-deploy.tar.gz")
             r.run(f"sudo tar -xzf {APP_DIR}/jastiper-deploy.tar.gz -C {APP_DIR}")

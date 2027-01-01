@@ -33,11 +33,14 @@ function findAppRoot(): string {
   return path.resolve(__dirname, "..", "..", "..");
 }
 
-/** Folder unggahan (sama dengan yang disajikan sebagai /uploads di app.ts). */
-export const UPLOADS_DIR = path.resolve(findAppRoot(), "uploads");
+/**
+ * Folder privat (tidak dilayani sebagai file statis). Template fapiao tidak
+ * boleh berada di /uploads karena folder itu dipublish publik.
+ */
+export const PRIVATE_DIR = path.resolve(findAppRoot(), "private");
 
-/** Template fapiao disimpan di uploads, bukan di dalam repo. */
-export const TEMPLATE_PATH = path.join(UPLOADS_DIR, "fapiao", "template-china.docx");
+/** Template fapiao disimpan di folder privat, bukan di dalam repository. */
+export const TEMPLATE_PATH = path.join(PRIVATE_DIR, "fapiao", "template-china.docx");
 
 export function templateExists(): boolean {
   return fs.existsSync(TEMPLATE_PATH);

@@ -194,8 +194,8 @@ export default function FapiaoChinaPage() {
               </p>
             ) : (
               <p className="text-xs text-gray-500">
-                Belum ada template. Unggah file .docx fapiao yang asli (contoh: JDVB...SAMPLE.docx). File disimpan di server,
-                tidak di repository.
+                Belum ada template. Unggah file .docx fapiao yang asli (contoh: JDVB...SAMPLE.docx). File disimpan di folder
+                privat server, tidak dipublish dan tidak masuk repository.
               </p>
             )}
             <Input

@@ -55,7 +55,7 @@ router.post("/fapiao/china/template", requireAuth, upload.single("file"), (req, 
   }
   try {
     fs.mkdirSync(path.dirname(TEMPLATE_PATH), { recursive: true });
-    fs.writeFileSync(TEMPLATE_PATH, file.buffer);
+    fs.writeFileSync(TEMPLATE_PATH, file.buffer, { mode: 0o600 });
     res.json({ installed: true, updatedAt: new Date().toISOString(), size: file.size });
   } catch (err) {
     req.log.error({ err }, "Gagal menyimpan template invoice china");
