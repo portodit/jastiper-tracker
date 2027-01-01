@@ -677,6 +677,8 @@ export function useCreateBatch() {
     mutationFn: (data: Parameters<typeof api.createBatch>[0]) => api.createBatch(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
+      queryClient.invalidateQueries({ queryKey: ["profiles"] });
+      queryClient.invalidateQueries({ queryKey: ["jastiper-profiles"] });
     },
   });
 }
@@ -905,6 +907,7 @@ export function useSaveAiOrder() {
       api.saveAiOrder(data) as Promise<any>,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jastiper-profiles"] });
+      queryClient.invalidateQueries({ queryKey: ["profiles"] });
       queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["batch"] });
     },

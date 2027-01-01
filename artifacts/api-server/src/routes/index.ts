@@ -22,10 +22,12 @@ import invoicesRouter from "./invoices";
 import salesActivityRouter from "./sales-activity";
 import searchJastiperRouter from "./search-jastiper";
 import dailyTaskRouter from "./daily-task";
+import dataVersionRouter from "./data-version";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(dataVersionRouter);
 router.use(authRouter);
 router.use(targetsRouter);
 router.use(jastipersRouter);

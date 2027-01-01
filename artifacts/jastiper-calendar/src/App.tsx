@@ -18,11 +18,12 @@ import DailyTaskPage from "@/pages/daily-task";
 import DailyTaskFlowPage from "@/pages/daily-task-flow";
 import DailyTaskStagePage from "@/pages/daily-task-stage";
 import { useAuth } from "@/hooks/use-auth";
+import { useLiveDataSync } from "@/hooks/use-live-sync";
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
       staleTime: 1000 * 60 * 5,
       retry: (failureCount, error: unknown) => {
         if ((error as { status?: number })?.status === 401) return false;
@@ -31,6 +32,12 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+/** Komponen tanpa tampilan: menjaga data di layar tetap sinkron dengan server. */
+function LiveDataSync() {
+  useLiveDataSync();
+  return null;
+}
 
 /**
  * Halaman yang boleh dibuka role officer: daftar jastiper (pendataan unit),
@@ -45,6 +52,7 @@ function Router({ onLogout, user }: { onLogout: () => void; user?: { id: number;
 
   return (
     <Layout onLogout={onLogout} user={user}>
+      <LiveDataSync />
       {isOfficer ? (
         <Switch>
           <Route path="/jastipers" component={JastipersList} />

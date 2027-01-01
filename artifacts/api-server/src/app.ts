@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { officerScope } from "./middleware/officer-scope";
+import { bumpDataVersion } from "./lib/data-version";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..", "..", "..");
@@ -39,6 +40,19 @@ app.use(express.urlencoded({ extended: true }));
 // API routes first — must not be intercepted by static middleware
 // officerScope harus lebih dulu: ia memfilter endpoint per role sebelum handler jalan
 app.use("/api", officerScope);
+
+// Setiap penulisan menaikkan versi data. Client yang sedang membuka halaman
+// akan melihat versinya berubah lalu memuat ulang datanya sendiri, jadi data
+// baru dari perangkat lain atau bot langsung terlihat tanpa refresh manual.
+app.use("/api", (req, res, next) => {
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && !req.path.startsWith("/auth")) {
+    res.on("finish", () => {
+      if (res.statusCode < 400) bumpDataVersion();
+    });
+  }
+  next();
+});
+
 app.use("/api", router);
 
 // Serve uploaded files
