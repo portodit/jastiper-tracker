@@ -411,6 +411,8 @@ interface Message {
 
   parsedData?: any;
 
+  link?: { label: string; href: string };
+
 }
 
 
@@ -477,7 +479,15 @@ function ChatRoom() {
 
   }, [messages, isExpanded]);
 
-  const pushBot = (content: string) => setMessages(prev => [...prev, { id: Date.now().toString(), role: "bot", content }]);
+  const pushBot = (content: string, link?: Message["link"]) => setMessages(prev => [...prev, { id: Date.now().toString(), role: "bot", content, link }]);
+
+  const batchLink = (batch: any): Message["link"] | undefined => {
+    const code = batch?.batchCode;
+    if (!code) return undefined;
+    const seq = batchSeq(code);
+    if (!seq) return undefined;
+    return { label: `Buka batch ${batch.batchName || code} (${code})`, href: `/batch/${seq}` };
+  };
 
   const handleSend = () => {
 
@@ -515,6 +525,7 @@ function ChatRoom() {
             const kurang = (data.missing || []).join(", ");
             pushBot(
               `Sudah dapat: ${describeOrder(data.order)}. Masih kurang: ${kurang}. Lengkapi ya.`,
+              data.matchedBatch ? batchLink(data.matchedBatch) : undefined,
             );
           }
         },
@@ -540,6 +551,7 @@ function ChatRoom() {
           if (res.intent === "add-units") {
             pushBot(
               `Berhasil! ${res.units?.length || 0} unit HP masuk ke ${res.batch?.batchName} (${res.batch?.batchCode}).`,
+              batchLink(res.batch),
             );
           } else {
             pushBot(
@@ -547,6 +559,7 @@ function ChatRoom() {
               `${res.profile?.created ? " (profil baru)" : " (profil sudah ada)"}` +
               `. ${res.units?.length || 0} unit HP + ${res.costs?.length || 0} item biaya masuk.` +
               `${res.pending?.length ? " Catatan: " + res.pending.join("; ") + "." : ""}`,
+              batchLink(res.batch),
             );
           }
           setOrder(null);
@@ -638,7 +651,21 @@ function ChatRoom() {
 
             <div className={cn("w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm", m.role === "user" ? "bg-primary text-white" : "bg-white border text-indigo-500")}>{m.role === "user" ? <UserIcon className="w-4 h-4" /> : <Bot className="w-4 h-4" />}</div>
 
-            <div className={cn("max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-sm whitespace-pre-line", m.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white text-slate-700 rounded-tl-none border")}>{m.content}</div>
+            <div className={cn("max-w-[85%] p-4 rounded-2xl text-sm font-medium leading-relaxed shadow-sm whitespace-pre-line", m.role === "user" ? "bg-primary text-white rounded-tr-none" : "bg-white text-slate-700 rounded-tl-none border")}>{m.content}
+
+              {m.link && (
+
+                <Link href={m.link.href} className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs font-black text-indigo-700 hover:bg-indigo-100 transition-colors">
+
+                  <ExternalLink className="w-3.5 h-3.5" />
+
+                  {m.link.label}
+
+                </Link>
+
+              )}
+
+            </div>
 
           </div>
 
