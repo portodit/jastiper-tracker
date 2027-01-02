@@ -459,11 +459,28 @@ router.patch("/:id", async (req, res): Promise<void> => {
 router.delete("/:id", async (req, res): Promise<void> => {
   try {
     const id = parseInt(req.params.id);
+
+    // Item biaya & penjualan ikut terhapus: kalau tidak, baris yatim (batch_id
+    // menunjuk batch yang sudah tidak ada) tetap terhitung di agregat.
+    const costItems = await db
+      .select({ id: costItemsTable.id, category: costItemsTable.category })
+      .from(costItemsTable)
+      .where(eq(costItemsTable.batchId, id));
+    const unitCostIds = costItems.filter(c => c.category === "unit").map(c => c.id);
+
+    if (unitCostIds.length > 0) {
+      await db.delete(salesTable).where(inArray(salesTable.unitId, unitCostIds));
+      await db.delete(servisTable).where(inArray(servisTable.unitId, unitCostIds));
+    }
+    await db.delete(costItemsTable).where(eq(costItemsTable.batchId, id));
+    await db.delete(batchCompanionsTable).where(eq(batchCompanionsTable.batchId, id));
+    await db.delete(unitsTable).where(eq(unitsTable.batchId, id));
+
     const [batch] = await db.delete(jastiperBatchesTable).where(eq(jastiperBatchesTable.id, id)).returning();
     if (!batch) { res.status(404).json({ error: "Batch not found" }); return; }
     await renumberBatchCodes();
     res.json({ message: "Batch deleted" });
-  } catch (err) { res.status(500).json({ error: "Failed to delete batch" }); }
+  } catch (err) { req.log.error({ err }, "Failed to delete batch"); res.status(500).json({ error: "Failed to delete batch" }); }
 });
 
 // POST /batches/renumber-codes - hitung ulang kode batch mengikuti urutan pembuatan

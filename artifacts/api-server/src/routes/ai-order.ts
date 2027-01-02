@@ -1,5 +1,16 @@
 import { Router, type IRouter } from "express";
-import { db, jastiperProfilesTable, jastiperBatchesTable, jastiperCompanionsTable, batchCompanionsTable, costItemsTable } from "@workspace/db";
+import {
+  db,
+  jastiperProfilesTable,
+  jastiperBatchesTable,
+  jastiperCompanionsTable,
+  batchCompanionsTable,
+  costItemsTable,
+  iphoneModelsTable,
+  iphoneColorVariantsTable,
+  iphoneColorsTable,
+  masterStoresTable,
+} from "@workspace/db";
 import { eq, and, or, ilike } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
 import { renumberBatchCodes } from "../lib/batch-codes";
@@ -13,18 +24,33 @@ const MODEL = "google/gemini-2.5-flash-lite";
 
 // ─── Tipe ────────────────────────────────────────────────────────────────────
 
+export type OrderIntent = "new-batch" | "add-units";
+
 export interface ParsedUnit {
   tipe: string | null;
   imei: string | null;
   color: string | null;
-  priceRmb: number | null;
-  extraCost: number | null;
+  priceForeign: number | null;
+  priceRupiah: number | null;
   totalModal: number | null;
   sellingPrice: number | null;
+  ownerName: string | null;
+  extraFee: number | null;
+  extraDus: number | null;
+  extraOngkir: number | null;
+  extraPajak: number | null;
+}
+
+/** Satu blok "PEMBAWA n: NAMA" — pemilik unit di blok tersebut. */
+export interface ParsedCarrier {
+  name: string;
+  fee: number | null;
+  feePerUnit: number | null;
+  unitCount: number | null;
 }
 
 export interface ParsedOrder {
-  mode: "pax" | "unit";
+  intent: OrderIntent;
   name: string | null;
   username: string | null;
   whatsapp: string | null;
@@ -36,21 +62,27 @@ export interface ParsedOrder {
   returnDate: string | null;    // YYYY-MM-DD
   paxNames: string[];
   quota: number | null;
+  currency: string | null;
   exchangeRate: number | null;
   feeTotal: number | null;
+  feePerPerson: number | null;
+  feePerUnit: number | null;
   feePaid: number | null;
   dusPerUnit: number | null;
   dusTotal: number | null;
-  ongkirLuar: number | null;
+  ongkirLuar: number | null;       // rupiah per unit
+  ongkirLuarTotal: number | null;   // rupiah total
+  ongkirLuarForeign: number | null; // nominal asing total (mis. 25 MYR)
   ongkirIndo: number | null;
   pajak: number | null;
   batchRef: string | null;
+  carriers: ParsedCarrier[];
   units: ParsedUnit[];
 }
 
-function emptyOrder(mode: "pax" | "unit"): ParsedOrder {
+function emptyOrder(): ParsedOrder {
   return {
-    mode,
+    intent: "new-batch",
     name: null,
     username: null,
     whatsapp: null,
@@ -62,44 +94,117 @@ function emptyOrder(mode: "pax" | "unit"): ParsedOrder {
     returnDate: null,
     paxNames: [],
     quota: null,
+    currency: null,
     exchangeRate: null,
     feeTotal: null,
+    feePerPerson: null,
+    feePerUnit: null,
     feePaid: null,
     dusPerUnit: null,
     dusTotal: null,
     ongkirLuar: null,
+    ongkirLuarTotal: null,
+    ongkirLuarForeign: null,
     ongkirIndo: null,
     pajak: null,
     batchRef: null,
+    carriers: [],
     units: [],
   };
 }
 
-// ─── Parser deterministik (label: value) ────────────────────────────────────
+// ─── Angka & mata uang ───────────────────────────────────────────────────────
+
+const CURRENCY_ALIASES: Record<string, string> = {
+  myr: "MYR", rm: "MYR", rmb: "RMB", cny: "RMB", usd: "USD", jpy: "JPY", yen: "YEN",
+  sgd: "SGD", eur: "EUR", thb: "THB", vnd: "VND", krw: "KRW", hkd: "HKD", twd: "TWD", idr: "IDR",
+};
+
+const COUNTRY_CURRENCY: Record<string, string> = {
+  Malaysia: "MYR",
+  China: "RMB",
+  Jepang: "JPY",
+  Indonesia: "IDR",
+  Singapura: "SGD",
+  Korea: "KRW",
+  Taiwan: "TWD",
+};
+
+/** "Rp 2.200.000" / "2.200.000" -> 2200000 ; "-" / "Menyusul" -> null */
+function parseRupiah(text: string | null | undefined): number | null {
+  if (!text) return null;
+  if (/^\s*[-–—]\s*$/.test(text)) return null;
+  const cleaned = text.replace(/rp\s*/gi, " ").replace(/\./g, "").replace(",", ".");
+  const m = cleaned.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const value = Math.round(parseFloat(m[1]));
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Nilai tukar: "4.473,86" -> 4473.86 ; "2.810" -> 2810 */
+function parseRate(text: string | null | undefined): number | null {
+  if (!text) return null;
+  const cleaned = text.replace(/rp\s*/gi, " ").replace(/\./g, "").replace(",", ".");
+  const m = cleaned.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const value = Math.round(parseFloat(m[1]) * 100) / 100;
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Semua nominal rupiah di satu baris, urut kemunculan. */
+function rupiahNumbers(text: string): number[] {
+  const out: number[] = [];
+  const re = /rp\s*([\d.,]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const value = parseRupiah(m[1]);
+    if (value != null) out.push(value);
+  }
+  return out;
+}
+
+/** Nominal asing: "25 MYR" / "32rmb" -> { amount, currency } */
+function foreignAmount(text: string): { amount: number; currency: string } | null {
+  const m = text.match(/(\d+(?:[.,]\d+)?)\s*(myr|rm|rmb|cny|usd|jpy|yen|sgd|eur|thb|vnd|krw|hkd|twd)\b/i);
+  if (!m) return null;
+  const amount = parseRupiah(m[1]);
+  const currency = CURRENCY_ALIASES[m[2].toLowerCase()];
+  if (amount == null || !currency) return null;
+  return { amount, currency };
+}
+
+/** Angka rupiah yang letaknya sebelum keyword (mis. "Rp 2.200.000 / orang"). */
+function rupiahBefore(text: string, keyword: RegExp): number | null {
+  const m = keyword.exec(text);
+  if (!m) return null;
+  const head = text.slice(0, m.index);
+  const list = rupiahNumbers(head);
+  return list.length > 0 ? list[list.length - 1] : null;
+}
+
+/** Angka rupiah yang letaknya sesudah keyword (mis. "Total 2 pax = Rp 4.400.000"). */
+function rupiahAfter(text: string, keyword: RegExp): number | null {
+  const m = keyword.exec(text);
+  if (!m) return null;
+  const tail = text.slice(m.index + m[0].length);
+  const list = rupiahNumbers(tail);
+  return list.length > 0 ? list[0] : null;
+}
+
+/** Nilai "Menyusul"/"-"/"" dianggap belum ada. */
+function isPending(value: string | null | undefined): boolean {
+  if (!value) return true;
+  const v = value.trim().toLowerCase();
+  return v === "" || v === "-" || v === "–" || v === "menyusul" || v === "n/a" || v === "null";
+}
+
+// ─── Tanggal, nama, kota ─────────────────────────────────────────────────────
 
 const MONTHS: Record<string, string> = {
   jan: "01", feb: "02", mar: "03", apr: "04", mei: "05", jun: "06",
   jul: "07", agu: "08", ags: "08", sep: "09", oct: "10", okt: "10",
   nov: "11", des: "12",
 };
-
-/** "Rp 2.100.000" -> 2100000 ; "-" -> null */
-function parseMoney(text: string): number | null {
-  if (!text) return null;
-  if (/^\s*-\s*$/.test(text)) return null;
-  const m = text.replace(/\./g, "").replace(/,/g, "").match(/(\d+)/);
-  if (!m) return null;
-  const value = parseInt(m[1], 10);
-  return Number.isFinite(value) ? value : null;
-}
-
-/** "2810 (1 RMB = Rp 2.810)" -> 2810 */
-function parseRate(text: string): number | null {
-  const m = text.replace(/\./g, "").match(/(\d+)/);
-  if (!m) return null;
-  const value = parseInt(m[1], 10);
-  return Number.isFinite(value) ? value : null;
-}
 
 /** "10-20 Jan 2027" -> { departure: "2027-01-10", return: "2027-01-20" } */
 function parseTrip(text: string): { departure: string | null; return: string | null } {
@@ -140,11 +245,6 @@ function parseTrip(text: string): { departure: string | null; return: string | n
   return { departure: null, return: null };
 }
 
-/**
- * Kata kunci yang menandai akhir sebuah nilai.
- * Dipakai untuk memotong nama/kota yang teksnya masih menempel label berikutnya
- * ("CC Xiaoqian china lokasi fuzhou" -> "CC Xiaoqian").
- */
 const COUNTRY_WORDS = [
   "china", "cina", "jepang", "japan", "malaysia", "korea", "taiwan", "indonesia", "singapura",
 ];
@@ -156,7 +256,6 @@ const NAME_STOP = new Set([
   "store", "fee", "jastip", "dp", "dus", "ongkir", "pajak", "rmb", "kurs", "sumber", "toko",
   "username", "instagram", "wa", "whatsapp", "batch", "dari", "untuk", "yang", "adalah",
   "dengan", "dan", "di", "ke", "sudah", "data",
-  // metode pengiriman & isi barang sering menempel setelah nama
   "kirim", "kirimhp", "hp", "handphone", "pengiriman", "barang", "cek", "resi", "rencana",
   "info", "catatan", "sampai", "tiba",
 ]);
@@ -187,12 +286,10 @@ function cutCity(value: string): string {
   return cutAtStopWords(value, CITY_STOP).replace(/\s+\d.*$/, "").trim();
 }
 
-/** Isi paren yang bukan nama orang (bukan "Instagram", "default", dll). */
 const PAX_NOISE = /^(instagram|default|bisa disesuaikan|dsb|opsional|-|none|null)$/i;
 
-/** "1 orang (TEMAN 1, BUDI)" -> ["TEMAN 1", "BUDI"] */
+/** "2 orang (DEWI REZEKI, SUAIBATUL ASLAMYAH)" -> ["DEWI REZEKI", "SUAIBATUL ASLAMYAH"] */
 function parsePaxNames(text: string): string[] {
-  // Ambil paren dari baris yang menyebut pax/orang supaya "(Instagram)" tidak ikut terbaca.
   const line = text.split(/\r?\n/).find(l => /\bpax\b|\borang\b/i.test(l)) || text;
   const inner = line.match(/\(([^)]*)\)/);
   if (!inner) return [];
@@ -208,7 +305,8 @@ function stripParenthetical(value: string): string {
   return value.replace(/\([^)]*\)/g, "").trim();
 }
 
-function normalizeCountry(value: string): string | null {
+function normalizeCountry(value: string | null): string | null {
+  if (!value) return null;
   const v = value.toLowerCase();
   if (v.includes("china") || v.includes("cina") || v.includes("chn")) return "China";
   if (v.includes("jepang") || v.includes("japan") || v.includes("jpn")) return "Jepang";
@@ -216,31 +314,55 @@ function normalizeCountry(value: string): string | null {
   return value.trim() || null;
 }
 
-function normalizeMethod(value: string): string | null {
+function normalizeMethod(value: string | null): string | null {
+  if (!value) return null;
   const v = value.toLowerCase();
+  if (v.includes("offline") && v.includes("online")) return "Offline + Online Store";
   if (v.includes("offline")) return "Offline Store";
   if (v.includes("online")) return "Online Store";
   if (v.includes("kirim")) return "Kirim HP";
   return value.trim() || null;
 }
 
+// ─── Label: value ────────────────────────────────────────────────────────────
+
 /**
- * Pecah teks blok FORM ORDER jadi pasangan label -> nilai.
- * Label dinormalisasi (lowercase, tanpa tanda baca) supaya variations aman.
+ * Normalisasi label: huruf kecil, isi kurung dibuang, dan token mata uang di
+ * akhir dipisah ("Kurs MYR" -> label "kurs" + mata uang "MYR").
  */
-function labeledValues(text: string): Map<string, string> {
-  const map = new Map<string, string>();
+function normalizeLabel(raw: string): { label: string; currency: string | null } {
+  let words = raw
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let currency: string | null = null;
+  const last = words[words.length - 1];
+  if (words.length > 1 && last && CURRENCY_ALIASES[last]) {
+    currency = CURRENCY_ALIASES[last];
+    words = words.slice(0, -1);
+  }
+  return { label: words.join(" "), currency };
+}
+
+function labeledValues(text: string): { values: Map<string, string>; currencies: Map<string, string> } {
+  const values = new Map<string, string>();
+  const currencies = new Map<string, string>();
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
     const idx = line.indexOf(":");
     if (idx <= 0) continue;
-    const label = line.slice(0, idx).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const { label, currency } = normalizeLabel(line.slice(0, idx));
     const value = line.slice(idx + 1).trim();
     if (!label || !value) continue;
-    if (!map.has(label)) map.set(label, value);
+    if (!values.has(label)) values.set(label, value);
+    if (currency && !currencies.has(label)) currencies.set(label, currency);
   }
-  return map;
+  return { values, currencies };
 }
 
 function pick(map: Map<string, string>, ...keys: string[]): string | null {
@@ -251,10 +373,359 @@ function pick(map: Map<string, string>, ...keys: string[]): string | null {
   return null;
 }
 
+// ─── Blok FORM ORDER: pembawa & unit ─────────────────────────────────────────
+
+/** "--- PEMBAWA 1: DEWI REZEKI (Fee ...) ---" / "=== UNIT YANG DIBAWA LITA (PEMILIK) ===" */
+const CARRIER_HEADER = /^\s*[-=_*]{2,}\s*(.+?)\s*[-=_*]{2,}\s*$/;
+const CARRIER_PREFIX = /^(?:PEMBAWA|CARRIER|PEMILIK)\s*(\d+)?\s*[:\-]?\s*(.*)$/i;
+const CARRIER_BAWA = /^UNIT\s+YANG\s+DIBAWA\s+(.*)$/i;
+/** Awal baris unit: "#1. iPhone 13 128GB (Starlight)" */
+const UNIT_START = /^\s*#?\s*(\d+)\s*[.)]\s+(.+)$/;
+
+function parseCarrierHeader(raw: string): { name: string; rest: string } | null {
+  const m = CARRIER_HEADER.exec(raw);
+  if (!m) return null;
+  const inner = m[1].trim();
+
+  const bawa = CARRIER_BAWA.exec(inner);
+  if (bawa) {
+    const rest = bawa[1].trim();
+    return { name: stripParenthetical(rest).trim(), rest };
+  }
+  const pembawa = CARRIER_PREFIX.exec(inner);
+  if (pembawa) {
+    const rest = pembawa[2].trim();
+    return { name: stripParenthetical(rest).trim(), rest };
+  }
+  return null;
+}
+
+/** Fee per pembawa dari kurung judul: "(Fee Rp 2.200.000 / 2 unit = Rp 1.100.000 / unit)". */
+function parseCarrierFee(rest: string): { fee: number | null; feePerUnit: number | null; unitCount: number | null } {
+  const fee = rupiahBefore(rest, /\/\s*\d+\s*unit/i) ?? rupiahBefore(rest, /\/\s*orang/i);
+  const feePerUnit = rupiahAfter(rest, /=\s*rp/i);
+  const countMatch = rest.match(/(\d+)\s*unit/i);
+  return {
+    fee,
+    feePerUnit,
+    unitCount: countMatch ? parseInt(countMatch[1], 10) : null,
+  };
+}
+
+/** "Fee Rp 1.100.000 | Dus Rp 50.000 | Ongkir MY Rp 27.962 | Pajak Menyusul" */
+function parseExtraCosts(value: string): { fee: number | null; dus: number | null; ongkir: number | null; pajak: number | null } {
+  const out = { fee: null as number | null, dus: null as number | null, ongkir: null as number | null, pajak: null as number | null };
+  for (const segment of value.split("|")) {
+    const kind = segment.trim().split(/[\s:]/)[0].toLowerCase();
+    const rest = segment.slice(segment.trim().split(/[\s:]/)[0].length);
+    if (kind === "fee") out.fee = parseRupiah(rest);
+    else if (kind === "dus") out.dus = parseRupiah(rest);
+    else if (kind === "ongkir") out.ongkir = parseRupiah(rest);
+    else if (kind === "pajak") out.pajak = parseRupiah(rest);
+  }
+  return out;
+}
+
+function emptyUnit(): ParsedUnit {
+  return {
+    tipe: null,
+    imei: null,
+    color: null,
+    priceForeign: null,
+    priceRupiah: null,
+    totalModal: null,
+    sellingPrice: null,
+    ownerName: null,
+    extraFee: null,
+    extraDus: null,
+    extraOngkir: null,
+    extraPajak: null,
+  };
+}
+
+/**
+ * Baca blok unit HP: baris judul "#1. iPhone 13 128GB (Starlight)" lalu
+ * baris-baris detail (IMEI, Harga Unit, Modal, Biaya Tamb, Total Modal, Harga Jual).
+ */
+function parseUnitBlock(title: string, lines: string[], ownerName: string | null): ParsedUnit | null {
+  const unit = emptyUnit();
+  unit.ownerName = ownerName;
+
+  const colorMatch = title.match(/\(([^)]+)\)\s*$/);
+  if (colorMatch) {
+    unit.color = colorMatch[1].trim();
+    unit.tipe = title.slice(0, colorMatch.index).trim();
+  } else {
+    unit.tipe = title.trim();
+  }
+
+  for (const line of lines) {
+    const m = line.match(/^\s*[-*]?\s*([^:]{2,40}?)\s*:\s*(.+)$/);
+    if (!m) continue;
+    const label = normalizeLabel(m[1]).label;
+    const value = m[2].trim();
+
+    if (label === "imei") {
+      unit.imei = isPending(value) ? null : value.replace(/[^\d]/g, "") || null;
+    } else if (label === "harga unit" || label === "harga beli") {
+      const foreign = foreignAmount(value);
+      if (foreign) unit.priceForeign = foreign.amount;
+      else unit.priceRupiah = parseRupiah(value);
+    } else if (label === "modal" || label === "harga modal") {
+      if (/\brp\b/i.test(value)) unit.priceRupiah = parseRupiah(value);
+      else {
+        const foreign = foreignAmount(value);
+        if (foreign) unit.priceForeign = foreign.amount;
+      }
+    } else if (label === "biaya tamb" || label === "biaya tambahan") {
+      const extra = parseExtraCosts(value);
+      unit.extraFee = extra.fee;
+      unit.extraDus = extra.dus;
+      unit.extraOngkir = extra.ongkir;
+      unit.extraPajak = extra.pajak;
+    } else if (label === "total modal") {
+      unit.totalModal = parseRupiah(value);
+    } else if (label === "harga jual") {
+      unit.sellingPrice = parseRupiah(value);
+    }
+  }
+
+  return unit.tipe ? unit : null;
+}
+
+/**
+ * Pecah teks jadi blok pembawa + unit. Unit yang tidak punya blok pembawa
+ * (form lama) tetap diambil dengan owner null.
+ */
+function parseFormBlocks(text: string): { carriers: ParsedCarrier[]; units: ParsedUnit[] } {
+  const carriers: ParsedCarrier[] = [];
+  const units: ParsedUnit[] = [];
+
+  let currentCarrier: ParsedCarrier | null = null;
+  let unitTitle: string | null = null;
+  let unitLines: string[] = [];
+  let unitOwner: string | null = null;
+
+  const flushUnit = () => {
+    if (unitTitle == null) return;
+    const unit = parseUnitBlock(unitTitle, unitLines, unitOwner);
+    if (unit) units.push(unit);
+    unitTitle = null;
+    unitLines = [];
+  };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const header = parseCarrierHeader(line);
+    if (header) {
+      flushUnit();
+      const fee = parseCarrierFee(header.rest);
+      currentCarrier = {
+        name: header.name,
+        fee: fee.fee,
+        feePerUnit: fee.feePerUnit,
+        unitCount: fee.unitCount,
+      };
+      carriers.push(currentCarrier);
+      continue;
+    }
+
+    const unitMatch = UNIT_START.exec(line);
+    if (unitMatch) {
+      flushUnit();
+      unitTitle = unitMatch[2].trim();
+      unitOwner = currentCarrier?.name ?? null;
+      continue;
+    }
+
+    if (unitTitle != null) unitLines.push(line);
+  }
+  flushUnit();
+
+  return { carriers, units };
+}
+
+// ─── Nilai per baris label ───────────────────────────────────────────────────
+
+function parseFeeValue(value: string): { perPerson: number | null; total: number | null; perUnit: number | null } {
+  return {
+    perPerson: rupiahBefore(value, /\/\s*orang/i) ?? rupiahBefore(value, /per\s*orang/i),
+    total: rupiahAfter(value, /total\s+\d+\s*(?:pax|orang)/i),
+    perUnit: rupiahBefore(value, /\/\s*unit/i),
+  };
+}
+
+function parseDusValue(value: string): { perUnit: number | null; total: number | null } {
+  return {
+    perUnit: rupiahBefore(value, /\/\s*unit/i),
+    total: rupiahAfter(value, /total\s+\d+\s*unit\s*=/i),
+  };
+}
+
+function parseOngkirValue(
+  value: string,
+  currency: string | null,
+  rate: number | null,
+  quota: number | null,
+): { perUnit: number | null; total: number | null; foreign: number | null; currency: string | null; unitCount: number | null } {
+  const foreign = foreignAmount(value);
+  const numbers = rupiahNumbers(value);
+
+  let perUnit = rupiahAfter(value, /=\s*rp/i);
+  if (perUnit == null && numbers.length >= 2) perUnit = numbers[1];
+  let total = numbers.find(n => n !== perUnit) ?? numbers[0] ?? null;
+
+  const countMatch = value.match(/(\d+)\s*unit/i);
+  const unitCount = countMatch ? parseInt(countMatch[1], 10) : quota;
+
+  if (perUnit == null && total != null && unitCount) perUnit = Math.round(total / unitCount);
+  if (perUnit == null && foreign && unitCount && rate) {
+    perUnit = Math.round((foreign.amount / unitCount) * rate);
+  }
+
+  return {
+    perUnit,
+    total,
+    foreign: foreign?.amount ?? null,
+    currency: foreign?.currency ?? currency,
+    unitCount,
+  };
+}
+
+function parseOngkirIndoValue(value: string, quota: number | null): { total: number | null; unitCount: number | null } {
+  const m = value.match(/rp\s*([\d.,]+)\s*\/\s*(\d+)\s*unit/i);
+  if (m) return { total: parseRupiah(m[1]), unitCount: parseInt(m[2], 10) };
+  const total = rupiahAfter(value, /total\s+\d+\s*unit\s*=/i);
+  if (total != null) return { total, unitCount: quota };
+  const numbers = rupiahNumbers(value);
+  return { total: numbers[0] ?? null, unitCount: quota };
+}
+
+// ─── Parser utama ────────────────────────────────────────────────────────────
+
+/** Parse satu blok FORM ORDER (label: value + blok pembawa + blok unit). */
+export function parseOrderText(text: string): ParsedOrder {
+  const order = emptyOrder();
+  const { values: map, currencies } = labeledValues(text);
+
+  const name = pick(map, "nama jastiper", "nama");
+  if (name && !isPending(name)) order.name = cutAtStopWords(stripParenthetical(name), NAME_STOP) || null;
+
+  const username = pick(map, "username", "instagram", "ig");
+  if (username && !isPending(username)) order.username = stripParenthetical(username).trim() || null;
+
+  const whatsapp = pick(map, "whatsapp", "wa", "telp", "telepon");
+  if (whatsapp && !isPending(whatsapp)) order.whatsapp = whatsapp.replace(/[^\d+]/g, "") || null;
+
+  const source = pick(map, "sumber pembelian", "sumber", "toko", "store");
+  if (source && !isPending(source)) order.source = stripParenthetical(source).trim() || null;
+
+  const method = pick(map, "metode pembelian", "metode", "metode pengiriman");
+  if (method && !isPending(method)) order.method = normalizeMethod(method);
+
+  const country = pick(map, "negara kota", "negara", "negara tujuan");
+  if (country && !isPending(country)) order.country = normalizeCountry(stripParenthetical(country));
+
+  const city = pick(map, "distrik kota", "distrik", "kota", "kota tujuan");
+  if (city && !isPending(city)) order.city = cutCity(stripParenthetical(city)) || null;
+
+  const trip = pick(map, "tanggal trip", "tanggal", "trip");
+  if (trip) {
+    const parsed = parseTrip(trip);
+    order.departureDate = parsed.departure;
+    order.returnDate = parsed.return;
+  }
+
+  const pax = pick(map, "pax", "jumlah pax");
+  if (pax) order.paxNames = parsePaxNames(pax);
+
+  const quota = pick(map, "kuota kapasitas", "kuota", "kapasitas");
+  if (quota) {
+    const m = quota.replace(/\./g, "").match(/(\d+)/);
+    if (m) order.quota = parseInt(m[1], 10);
+  }
+
+  const rate = pick(map, "kurs", "kurs rmb", "kurs myr", "exchange rate");
+  if (rate) {
+    order.exchangeRate = parseRate(rate);
+    const hint = currencies.get("kurs");
+    if (hint) order.currency = hint;
+  }
+
+  const fee = pick(map, "fee jastip", "fee jastiper", "fee");
+  if (fee && !isPending(fee)) {
+    const parsed = parseFeeValue(fee);
+    order.feePerPerson = parsed.perPerson;
+    order.feePerUnit = parsed.perUnit;
+    // Total eksplisit saja dulu; kalau tidak ada, diturunkan setelah daftar PAX lengkap.
+    order.feeTotal = parsed.total;
+  }
+
+  const dp = pick(map, "dp fee", "dp");
+  if (dp && !isPending(dp)) order.feePaid = parseRupiah(dp);
+
+  const dus = pick(map, "dus", "dus hp");
+  if (dus && !isPending(dus)) {
+    const parsed = parseDusValue(dus);
+    order.dusPerUnit = parsed.perUnit;
+    order.dusTotal = parsed.total
+      ?? (parsed.perUnit != null && order.quota != null ? parsed.perUnit * order.quota : parsed.perUnit);
+  }
+
+  const ongkirLuar = pick(map, "ongkir luar", "ongkir luar negeri", "ongkir cina", "ongkir luar my", "ongkir luar rmb");
+  if (ongkirLuar && !isPending(ongkirLuar)) {
+    const parsed = parseOngkirValue(ongkirLuar, order.currency, order.exchangeRate, order.quota);
+    order.ongkirLuar = parsed.perUnit;
+    order.ongkirLuarTotal = parsed.total;
+    order.ongkirLuarForeign = parsed.foreign;
+    if (parsed.currency && !order.currency) order.currency = parsed.currency;
+  }
+
+  const ongkirIndo = pick(map, "ongkir indo", "ongkir dalam negeri");
+  if (ongkirIndo && !isPending(ongkirIndo)) {
+    order.ongkirIndo = parseOngkirIndoValue(ongkirIndo, order.quota).total;
+  }
+
+  const pajak = pick(map, "pajak orang 1", "pajak orang", "pajak");
+  if (pajak && !isPending(pajak)) order.pajak = parseRupiah(pajak);
+
+  const batchRef = pick(map, "batch", "batch code", "kode batch");
+  if (batchRef && !isPending(batchRef)) order.batchRef = stripParenthetical(batchRef).trim() || null;
+
+  // Blok pembawa & unit
+  const blocks = parseFormBlocks(text);
+  order.carriers = blocks.carriers;
+  order.units = blocks.units;
+
+  // Nama pembawa = nama orang yang ikut (bukan jastiper utama)
+  for (const carrier of blocks.carriers) {
+    if (!carrier.name) continue;
+    if (order.name && carrier.name.toLowerCase() === order.name.toLowerCase()) continue;
+    if (!order.paxNames.some(n => n.toLowerCase() === carrier.name.toLowerCase())) {
+      order.paxNames.push(carrier.name);
+    }
+  }
+
+  // Total fee jastip: fee per orang × jumlah PAX (bukan jumlah unit).
+  if (order.feeTotal == null) {
+    const paxCount = order.paxNames.length;
+    if (order.feePerPerson != null && paxCount > 0) order.feeTotal = order.feePerPerson * paxCount;
+    else if (order.feePerUnit != null && order.quota != null) order.feeTotal = order.feePerUnit * order.quota;
+  }
+
+  if (order.country && !order.currency) order.currency = COUNTRY_CURRENCY[order.country] ?? null;
+
+  // Fallback tanpa LLM: teks bebas -> "Budi mau ke China"
+  freeTextFields(text, order);
+
+  return order;
+}
+
 /**
  * Isi field yang masih kosong dari teks bebas (chat), bukan dari label "nama: value".
  * Contoh: "tambahkan data namanya CC Xiaoqian china lokasi fuzhou tanggal 10 januari - 15 januari 2027"
- * -> nama CC Xiaoqian, negara China, kota Fuzhou, trip 2027-01-10 s/d 2027-01-15.
  */
 function freeTextFields(text: string, order: ParsedOrder): void {
   if (!order.name) {
@@ -264,7 +735,6 @@ function freeTextFields(text: string, order: ParsedOrder): void {
       if (value.length >= 2) order.name = value;
     }
   }
-  // "CC Xiaoqian mau ke China" -> nama "CC Xiaoqian"
   if (!order.name) {
     const m = text.match(/^\s*((?:[A-Za-z][\w'.-]*[\s,]+){1,3}?)(?:mau|ingin|biasanya|akan)\s+ke\s+/im);
     if (m) {
@@ -272,7 +742,6 @@ function freeTextFields(text: string, order: ParsedOrder): void {
       if (value.length >= 2) order.name = value;
     }
   }
-  // "CC Xiaoqian china fuzhou ..." -> nama "CC Xiaoqian" (kata kapital tepat sebelum negara)
   if (!order.name) {
     const alt = COUNTRY_WORDS.join("|");
     const m = text.match(new RegExp(`((?:[A-Z][\\w'.-]*)(?:\\s+[A-Z][\\w'.-]*)?)\\s+(?:${alt})\\b`));
@@ -322,130 +791,28 @@ function freeTextFields(text: string, order: ParsedOrder): void {
 
   if (order.feeTotal == null) {
     const m = text.match(/fee(?:\s*jastip|\s*jastiper)?\s*[:=]?\s*(?:rp)?\s*([\d.]{3,})/i);
-    if (m) order.feeTotal = parseMoney(m[1]);
+    if (m) order.feeTotal = parseRupiah(m[1]);
   }
 
   if (order.exchangeRate == null) {
     const m = text.match(/kurs(?:\s*rmb)?\s*[:=]?\s*(?:rp)?\s*([\d.]{2,})/i);
     if (m) order.exchangeRate = parseRate(m[1]);
     else {
-      const per = text.match(/1\s*rmb\s*=\s*rp\s*([\d.]{2,})/i);
+      const per = text.match(/1\s*(?:rmb|rm|myr|usd|jpy)\s*=\s*rp\s*([\d.]{2,})/i);
       if (per) order.exchangeRate = parseRate(per[1]);
     }
   }
 
   if (order.dusPerUnit == null) {
     const m = text.match(/dus\s*[:=]?\s*(?:rp)?\s*([\d.]{3,})\s*(?:\/|per)\s*unit/i);
-    if (m) order.dusPerUnit = parseMoney(m[1]);
+    if (m) order.dusPerUnit = parseRupiah(m[1]);
     if (order.dusPerUnit != null && order.quota != null && order.dusTotal == null) {
       order.dusTotal = order.dusPerUnit * order.quota;
     }
   }
 }
 
-/** Parse blok FORM ORDER berlabel (dipakai user saat order unit). */
-export function parseOrderText(text: string, mode: "pax" | "unit"): ParsedOrder {
-  const order = emptyOrder(mode);
-  const map = labeledValues(text);
-
-  const name = pick(map, "nama jastiper", "nama", "jastiper");
-  if (name) order.name = cutAtStopWords(stripParenthetical(name), NAME_STOP) || null;
-
-  const username = pick(map, "username", "instagram", "ig");
-  if (username) order.username = stripParenthetical(username).trim() || null;
-
-  const whatsapp = pick(map, "whatsapp", "wa", "telp", "telepon");
-  if (whatsapp) order.whatsapp = /^\s*-\s*$/.test(whatsapp) ? null : whatsapp.replace(/[^\d+]/g, "") || null;
-
-  const source = pick(map, "sumber pembelian", "sumber", "toko", "store");
-  if (source) order.source = stripParenthetical(source).trim() || null;
-
-  const method = pick(map, "metode pembelian", "metode", "metode pengiriman");
-  if (method) order.method = normalizeMethod(method);
-
-  const country = pick(map, "negara kota", "negara", "negara tujuan");
-  if (country) order.country = normalizeCountry(stripParenthetical(country));
-
-  const city = pick(map, "distrik kota", "distrik", "kota", "kota tujuan");
-  if (city) order.city = cutCity(stripParenthetical(city)) || null;
-
-  const trip = pick(map, "tanggal trip", "tanggal", "trip");
-  if (trip) {
-    const parsed = parseTrip(trip);
-    order.departureDate = parsed.departure;
-    order.returnDate = parsed.return;
-  }
-
-  const pax = pick(map, "pax", "jumlah pax");
-  if (pax) order.paxNames = parsePaxNames(pax);
-
-  const quota = pick(map, "kuota kapasitas", "kuota", "kapasitas");
-  if (quota) {
-    const m = quota.replace(/\./g, "").match(/(\d+)/);
-    if (m) order.quota = parseInt(m[1], 10);
-  }
-
-  const rate = pick(map, "kurs rmb", "kurs", "exchange rate");
-  if (rate) order.exchangeRate = parseRate(rate);
-
-  const fee = pick(map, "fee jastip", "fee jastiper", "fee");
-  if (fee) {
-    const all = [...fee.matchAll(/([\d.]{3,})/g)].map(m => parseMoney(m[1]));
-    order.feeTotal = all.length > 0 ? all[0] : null;
-  }
-  const dp = pick(map, "dp fee", "dp");
-  if (dp) order.feePaid = parseMoney(dp);
-
-  const dus = pick(map, "dus", "dus hp");
-  if (dus) {
-    const perUnitMatch = dus.match(/([\d.]{3,})\s*(?:\/|per)\s*unit/i);
-    const totalMatch = dus.match(/=\s*(?:rp\s*)?([\d.]{3,})/i);
-    if (perUnitMatch) order.dusPerUnit = parseMoney(perUnitMatch[1]);
-    if (totalMatch) order.dusTotal = parseMoney(totalMatch[1]);
-    else if (order.dusPerUnit != null && order.quota != null) order.dusTotal = order.dusPerUnit * order.quota;
-  }
-
-  const ongkirLuar = pick(map, "ongkir luar", "ongkir cina", "ongkir luar negeri");
-  if (ongkirLuar) order.ongkirLuar = parseMoney(ongkirLuar);
-
-  const ongkirIndo = pick(map, "ongkir indo", "ongkir dalam negeri");
-  if (ongkirIndo) order.ongkirIndo = parseMoney(ongkirIndo);
-
-  const pajak = pick(map, "pajak orang 1", "pajak orang", "pajak");
-  if (pajak) order.pajak = parseMoney(pajak);
-
-  const batchRef = pick(map, "batch", "batch code", "kode batch");
-  if (batchRef) order.batchRef = stripParenthetical(batchRef).trim() || null;
-
-  // Fallback tanpa LLM: teks bebas -> "Budi mau ke China", "namanya CC Xiaoqian china lokasi fuzhou".
-  freeTextFields(text, order);
-
-  return order;
-}
-
 // ─── Fallback LLM untuk data item HP ───────────────────────────────────────
-
-function unitPrompt(text: string): string {
-  return `Kamu parser data order jastiper dari teks user.
-
-Teks user:
-"""
-${text}
-"""
-
-Ambil data item HP. Balas HANYA JSON valid (tanpa markdown, tanpa penjelasan) dengan bentuk:
-{"units":[{"tipe":"string|null","imei":"string|null","color":"string|null","priceRmb":number|null,"extraCost":number|null,"totalModal":number|null,"sellingPrice":number|null}]}
-
-Aturan:
-- tipe: nama model HP persis seperti tertulis (contoh "iPhone 13 Basic 256Gb")
-- imei: nomor IMEI (15-17 digit) kalau ada
-- color: warna kalau tertulis di tipe atau terpisah
-- priceRmb: harga beli dalam RMB (angka saja, tanpa pemisah ribuan)
-- extraCost: biaya tambahan per unit dalam rupiah (angka saja)
-- totalModal: total modal per unit dalam rupiah (angka saja)
-- sellingPrice: harga jual per unit dalam rupiah (angka saja)
-Kalau tidak ada isinya, null.`;
-}
 
 /**
  * Error yang menandai layanan AI tidak bisa dihubungi (kunci kosong, timeout,
@@ -502,19 +869,48 @@ async function callOpenRouter(prompt: string, maxTokens = 1200): Promise<string>
   return content.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
 }
 
+function unitPrompt(text: string): string {
+  return `Kamu parser data order jastiper dari teks user.
+
+Teks user:
+"""
+${text}
+"""
+
+Ambil data item HP. Balas HANYA JSON valid (tanpa markdown, tanpa penjelasan) dengan bentuk:
+{"units":[{"tipe":"string|null","imei":"string|null","color":"string|null","priceForeign":number|null,"priceRupiah":number|null,"totalModal":number|null,"sellingPrice":number|null,"ownerName":"string|null"}]}
+
+Aturan:
+- tipe: nama model HP persis seperti tertulis (contoh "iPhone 13 128GB")
+- color: warna HP (dari kurung atau dari teks, mis. "Starlight"); null kalau tidak ada
+- imei: nomor IMEI (15-17 digit) kalau ada; "Menyusul" berarti null
+- priceForeign: harga beli dalam mata uang asing, angka saja (mis. 1000 untuk "1.000 MYR")
+- priceRupiah: harga beli dalam rupiah, angka saja (mis. 4473860 untuk "Rp 4.473.860")
+- totalModal: total modal per unit dalam rupiah, angka saja
+- sellingPrice: harga jual per unit dalam rupiah, angka saja
+- ownerName: nama orang pembawa unit itu (dari blok "PEMBAWA 1: NAMA" atau "UNIT YANG DIBAWA NAMA"), null kalau tidak ada
+Kalau tidak ada isinya, null. Kalau memang tidak ada item HP sama sekali, kembalikan {"units":[]}.`;
+}
+
 async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
   const content = await callOpenRouter(unitPrompt(text));
   try {
     const parsed = JSON.parse(content);
     const units: any[] = Array.isArray(parsed.units) ? parsed.units : [];
+    const num = (v: any) => (typeof v === "number" && Number.isFinite(v) ? v : null);
     return units.map(u => ({
       tipe: u.tipe ?? null,
       imei: u.imei ?? null,
       color: u.color ?? null,
-      priceRmb: typeof u.priceRmb === "number" ? u.priceRmb : null,
-      extraCost: typeof u.extraCost === "number" ? u.extraCost : null,
-      totalModal: typeof u.totalModal === "number" ? u.totalModal : null,
-      sellingPrice: typeof u.sellingPrice === "number" ? u.sellingPrice : null,
+      priceForeign: num(u.priceForeign),
+      priceRupiah: num(u.priceRupiah),
+      totalModal: num(u.totalModal),
+      sellingPrice: num(u.sellingPrice),
+      ownerName: u.ownerName ?? null,
+      extraFee: null,
+      extraDus: null,
+      extraOngkir: null,
+      extraPajak: null,
     }));
   } catch (err) {
     console.error("[AI] balasan unit bukan JSON valid:", err);
@@ -523,7 +919,7 @@ async function llmExtractUnits(text: string): Promise<ParsedUnit[]> {
 }
 
 /**
- * Fallback LLM untuk mode PAX: teks chat bebas ("Adit mau ke China") tidak punya
+ * Fallback LLM untuk order chat bebas ("Adit mau ke China") yang tidak punya
  * label, jadi parser deterministik tidak bisa apa-apa. LLM mengisi field yang
  * masih kosong; hasil parser label tetap menang karena lebih tepercaya.
  */
@@ -536,12 +932,12 @@ ${text}
 """
 
 Balas HANYA JSON valid (tanpa markdown) dengan kunci:
-{"nama":string|null,"username":string|null,"whatsapp":string|null,"source":string|null,"method":string|null,"country":string|null,"city":string|null,"departureDate":"YYYY-MM-DD"|null,"returnDate":"YYYY-MM-DD"|null,"paxNames":[string],"quota":number|null,"exchangeRate":number|null,"feeTotal":number|null,"feePaid":number|null,"dusPerUnit":number|null,"dusTotal":number|null,"ongkirLuar":number|null,"ongkirIndo":number|null,"pajak":number|null}
+{"nama":string|null,"username":string|null,"whatsapp":string|null,"source":string|null,"method":string|null,"country":string|null,"city":string|null,"departureDate":"YYYY-MM-DD"|null,"returnDate":"YYYY-MM-DD"|null,"paxNames":[string],"quota":number|null,"exchangeRate":number|null,"feeTotal":number|null,"feePaid":number|null,"dusTotal":number|null,"ongkirLuar":number|null,"ongkirIndo":number|null,"pajak":number|null}
 
 Aturan:
 - "nama" = NAMA ORANG jastiper, bukan nama negara. Ambil persis setelah kata "nama"/"namanya"/"nama jastiper". Contoh: "namanya CC Xiaoqian china lokasi fuzhou" -> nama = "CC Xiaoqian" (jangan ikutkan "china", jangan ikutkan kata lokasi/kota/tanggal)
 - tanggal harus format YYYY-MM-DD; kalau teks hanya menyebut bulan/tahun tanpa tanggal, null
-- angka tanpa pemisah ribuan, dalam rupiah kecuali exchangeRate (nilai tukar 1 RMB)
+- angka tanpa pemisah ribuan, dalam rupiah kecuali exchangeRate (nilai tukar 1 mata uang asing)
 - method: "Online Store" / "Offline Store" / "Kirim HP"
 - country: "China" / "Jepang" / "Malaysia"
 - paxNames: nama orang yang ikut (bukan jastiper utama), ambil dari kurung setelah "pax"/"orang"
@@ -566,7 +962,6 @@ Kalau tidak ada isinya, null.`;
       exchangeRate: num(raw.exchangeRate),
       feeTotal: num(raw.feeTotal),
       feePaid: num(raw.feePaid),
-      dusPerUnit: num(raw.dusPerUnit),
       dusTotal: num(raw.dusTotal),
       ongkirLuar: num(raw.ongkirLuar),
       ongkirIndo: num(raw.ongkirIndo),
@@ -579,6 +974,7 @@ Kalau tidak ada isinya, null.`;
 }
 
 // ─── Penyimpanan ────────────────────────────────────────────────────────────
+
 async function nextJastiperCode(): Promise<string> {
   const rows = await db.select({ code: jastiperProfilesTable.jastiperCode }).from(jastiperProfilesTable);
   const numbers = rows.map(r => parseInt(r.code.split("-")[1], 10)).filter(n => !Number.isNaN(n));
@@ -601,171 +997,209 @@ function formatRupiah(value: number): string {
   return `Rp ${value.toLocaleString("id-ID")}`;
 }
 
-function buildNotes(order: ParsedOrder): string {
+/** Angka bulat ala form frontend: 1234 -> "1.234". */
+function formatNumberId(value: number): string {
+  return new Intl.NumberFormat("id-ID").format(Math.round(value));
+}
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Status batch dari tanggal trip: lewat = selesai, sedang = berangkat, nanti = deal. */
+function statusForTrip(departure: string, ret: string): "deal" | "berangkat" | "selesai" {
+  const now = today();
+  if (ret < now) return "selesai";
+  if (departure <= now && now <= ret) return "berangkat";
+  return "deal";
+}
+
+function buildNotes(order: ParsedOrder, storeName: string | null): string {
   const lines: string[] = [];
   lines.push(`Metode: ${order.method || "-"}`);
-  lines.push(`Sumber Pembelian: ${order.source || "-"}`);
-  lines.push(`Kuota Kapasitas: ${order.quota != null ? `${order.quota} unit` : "-"}`);
+  lines.push(`Sumber Pembelian: ${order.source || "-"}${storeName && storeName !== order.source ? ` (${storeName})` : ""}`);
+  lines.push(`Negara / Kota: ${order.country || "-"} / ${order.city || "-"}`);
+  lines.push(
+    order.departureDate
+      ? `Tanggal / Trip: ${order.departureDate}${order.returnDate ? ` s/d ${order.returnDate}` : ""}.`
+      : "Tanggal / Trip: belum ada.",
+  );
   lines.push(
     order.paxNames.length > 0
       ? `PAX: ${order.paxNames.length} orang (${order.paxNames.join(", ")}).`
       : "PAX: belum ada data.",
   );
-  if (order.departureDate) {
-    lines.push(`Tanggal / Trip: ${order.departureDate}${order.returnDate ? ` s/d ${order.returnDate}` : ""}.`);
-  }
+  lines.push(`Kuota Kapasitas: ${order.quota != null ? `${order.quota} unit` : "-"}`);
   if (order.exchangeRate != null) {
-    lines.push(`Mata Uang/Kurs: RMB @ Rp ${order.exchangeRate.toLocaleString("id-ID")}`);
+    lines.push(`Mata Uang/Kurs: ${order.currency || "MYR"} @ Rp ${order.exchangeRate.toLocaleString("id-ID")}`);
   }
   if (order.feeTotal != null) {
-    const perUnit = order.quota ? Math.round(order.feeTotal / order.quota) : null;
-    const dpText = order.feePaid != null
-      ? ` DP Fee: ${formatRupiah(order.feePaid)}${order.feePaid === 0 ? " (belum dibayar)" : ""}.`
-      : "";
-    lines.push(
-      `Fee Jastip: ${formatRupiah(order.feeTotal)}${perUnit ? ` / ${order.quota} unit (${formatRupiah(perUnit)} / unit)` : ""}.${dpText}`,
-    );
+    const perPerson = order.feePerPerson != null ? ` (${formatRupiah(order.feePerPerson)} / orang)` : "";
+    const dp = order.feePaid != null ? ` DP: ${formatRupiah(order.feePaid)}.` : "";
+    lines.push(`Fee Jastip: ${formatRupiah(order.feeTotal)}${perPerson}.${dp}`);
   }
   const dusParts: string[] = [];
   if (order.dusPerUnit != null) dusParts.push(`${formatRupiah(order.dusPerUnit)} / unit`);
   if (order.dusTotal != null) dusParts.push(`total ${formatRupiah(order.dusTotal)}`);
   lines.push(
-    `Dus: ${dusParts.length > 0 ? `${dusParts.join(", ")}` : "belum ada"}. ` +
-    `Ongkir Luar: ${order.ongkirLuar != null ? formatRupiah(order.ongkirLuar) : "belum ada"}. ` +
+    `Dus: ${dusParts.length > 0 ? dusParts.join(", ") : "belum ada"}. ` +
+    `Ongkir Luar: ${order.ongkirLuar != null ? `${formatRupiah(order.ongkirLuar)} / unit` : "belum ada"}. ` +
     `Ongkir Indo: ${order.ongkirIndo != null ? formatRupiah(order.ongkirIndo) : "belum ada"}. ` +
     `Pajak Orang 1: ${order.pajak != null ? formatRupiah(order.pajak) : "belum ada"}.`,
   );
-  if (order.units.length === 0) {
+  if (order.units.length > 0) {
+    lines.push("Unit HP:");
+    order.units.forEach((u, i) => {
+      const parts = [`#${i + 1} ${u.tipe || "-"}`];
+      if (u.ownerName) parts.push(u.ownerName);
+      if (u.imei) parts.push(`IMEI ${u.imei}`);
+      if (u.priceRupiah != null) parts.push(`modal ${formatRupiah(u.priceRupiah)}`);
+      else if (u.priceForeign != null) parts.push(`harga ${u.priceForeign} ${order.currency || ""}`);
+      if (u.totalModal != null) parts.push(`total modal ${formatRupiah(u.totalModal)}`);
+      if (u.sellingPrice != null) parts.push(`harga jual ${formatRupiah(u.sellingPrice)}`);
+      lines.push(parts.join(" · "));
+    });
+  } else {
     lines.push(
-      `Data item HP (tipe, IMEI, harga RMB, biaya tambahan, total modal, dan harga jual) untuk ${order.quota ?? "?"} unit menyusul.`,
+      `Data item HP (tipe, IMEI, harga asing, biaya tambahan, total modal, dan harga jual) untuk ${order.quota ?? "?"} unit menyusul.`,
     );
   }
   return lines.join("\n");
 }
 
-const ParseBody = z.object({
-  text: z.string().min(1),
-  mode: z.enum(["pax", "unit"]).default("pax"),
-  batchRef: z.string().optional(),
-  unitText: z.string().optional(),
-});
+// ─── Master: varian iPhone & store ──────────────────────────────────────────
 
-const SaveBody = z.object({
-  mode: z.enum(["pax", "unit"]),
-  order: z.any(),
-});
+interface VariantRow {
+  id: number;
+  fullName: string;
+  colorName: string | null;
+  series: string | null;
+  variant: string | null;
+  storage: string | null;
+}
 
-// POST /api/ai/order/parse — ubah teks jadi data order terstruktur
-router.post("/ai/order/parse", requireAuth, async (req, res): Promise<void> => {
-  const parsed = ParseBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid request body" });
-    return;
+/** Alias warna marketing ke warna master ("Putih" = "Starlight" di iPhone 13/14). */
+const COLOR_ALIASES: Record<string, string[]> = {
+  putih: ["White", "Starlight"],
+  white: ["White", "Starlight"],
+  hitam: ["Black", "Midnight"],
+  black: ["Black", "Midnight"],
+  midnight: ["Midnight", "Black"],
+  biru: ["Blue"],
+  blue: ["Blue"],
+  hijau: ["Green"],
+  ijo: ["Green"],
+  green: ["Green"],
+  merah: ["Red"],
+  red: ["Red"],
+  pink: ["Pink"],
+  ungu: ["Purple"],
+  purple: ["Purple"],
+  abu: ["Gray", "Graphite"],
+  graphite: ["Graphite", "Gray"],
+  silver: ["Silver"],
+  gold: ["Gold"],
+  starlight: ["Starlight"],
+  "deep purple": ["Deep Purple"],
+  "natural titanium": ["Natural Titanium"],
+  "blue titanium": ["Blue Titanium"],
+  "white titanium": ["White Titanium"],
+  "black titanium": ["Black Titanium"],
+  "alpine green": ["Alpine Green"],
+  "sierra blue": ["Sierra Blue"],
+  "product red": ["Product Red"],
+  "pacific blue": ["Pacific Blue"],
+};
+
+async function loadVariants(): Promise<VariantRow[]> {
+  return db
+    .select({
+      id: iphoneColorVariantsTable.id,
+      fullName: iphoneColorVariantsTable.fullName,
+      colorName: iphoneColorsTable.name,
+      series: iphoneModelsTable.series,
+      variant: iphoneModelsTable.variant,
+      storage: iphoneModelsTable.storage,
+    })
+    .from(iphoneColorVariantsTable)
+    .leftJoin(iphoneColorsTable, eq(iphoneColorsTable.id, iphoneColorVariantsTable.colorId))
+    .leftJoin(iphoneModelsTable, eq(iphoneModelsTable.id, iphoneColorVariantsTable.modelId));
+}
+
+/**
+ * Cocokkan "iPhone 13 128GB (Starlight)" ke varian master.
+ * Tanpa warna yang cocok -> null (jangan menebak, harga proyeksi jadi tidak ketemu).
+ */
+function matchVariant(rows: VariantRow[], tipe: string | null, color: string | null): VariantRow | null {
+  const t = (tipe || "").toLowerCase();
+  const seriesMatch = t.match(/iphone\s*(\d+)\s*(pro\s*max|pro|max|plus|mini)?/);
+  if (!seriesMatch) return null;
+  const series = `iphone ${seriesMatch[1]}`;
+  const explicitVariant = seriesMatch[2] ? seriesMatch[2].replace(/\s+/g, " ").trim() : null;
+  const storageMatch = t.match(/(\d+)\s*gb/);
+  const storage = storageMatch ? `${storageMatch[1]}gb` : null;
+
+  let candidates = rows.filter(r => (r.series || "").toLowerCase() === series);
+  if (candidates.length === 0) return null;
+  if (storage) {
+    const byStorage = candidates.filter(r => (r.storage || "").toLowerCase() === storage);
+    if (byStorage.length > 0) candidates = byStorage;
   }
-  const text = parsed.data.text;
-  const mode = parsed.data.mode;
-  const order = parseOrderText(text, mode);
-
-  // Kode batch dari teks bebas: "SHLCH1-041" (kode) atau "CHN#026" (nama batch)
-  if (parsed.data.batchRef) {
-    order.batchRef = parsed.data.batchRef.trim();
-  } else if (!order.batchRef) {
-    const m = text.match(/([A-Z]{2,6}\d-\d{3})|([A-Z]{2,3}#\d{3})/);
-    if (m) order.batchRef = m[1] || m[2] || null;
-  }
-
-  try {
-    if (mode === "unit" && order.units.length === 0) {
-      const llmUnits = await llmExtractUnits(parsed.data.unitText || text);
-      if (llmUnits.length > 0) order.units = llmUnits;
-    }
-  } catch (err) {
-    if (err instanceof AiUnavailableError) {
-      res.status(502).json({
-        error: "Layanan AI sedang tidak bisa dihubungi. Cek koneksi server lalu coba lagi.",
-        aiUnavailable: true,
-      });
-      return;
-    }
-    throw err;
-  }
-
-  const missing: string[] = [];
-  if (mode === "pax") {
-    // Parser label jadi sumber utama; LLM hanya mengisi yang masih kosong.
-    const labelMissing = (): string[] => {
-      const list: string[] = [];
-      if (!order.name) list.push("nama jastiper");
-      if (!order.country) list.push("negara tujuan");
-      if (!order.city) list.push("kota tujuan");
-      if (!order.departureDate) list.push("tanggal berangkat");
-      if (!order.returnDate) list.push("tanggal pulang");
-      if (!order.method) list.push("metode pembelian");
-      if (order.quota == null) list.push("kuota kapasitas");
-      return list;
-    };
-
-    if (labelMissing().length > 0) {
-      let llm: Partial<ParsedOrder>;
-      try {
-        llm = await llmExtractOrder(text);
-      } catch (err) {
-        if (err instanceof AiUnavailableError) {
-          res.status(502).json({
-            error: "Layanan AI sedang tidak bisa dihubungi. Cek koneksi server lalu coba lagi.",
-            aiUnavailable: true,
-          });
-          return;
-        }
-        throw err;
-      }
-      for (const [key, value] of Object.entries(llm)) {
-        if (key === "paxNames") continue;
-        const current = (order as any)[key];
-        const isEmpty = current == null || current === "";
-        const incoming = value as any;
-        const incomingFilled = incoming != null && incoming !== "";
-        if (isEmpty && incomingFilled) (order as any)[key] = incoming;
-      }
-      if (order.paxNames.length === 0 && llm.paxNames && llm.paxNames.length > 0) {
-        order.paxNames = llm.paxNames;
-      }
-    }
-
-    missing.push(...labelMissing());
+  if (explicitVariant) {
+    const byVariant = candidates.filter(r => (r.variant || "").toLowerCase() === explicitVariant);
+    if (byVariant.length === 0) return null;
+    candidates = byVariant;
   } else {
-    if (!order.batchRef) missing.push("kode/nama batch tujuan");
-    if (order.units.length === 0) missing.push("data item HP");
+    const basic = candidates.filter(r => (r.variant || "").toLowerCase() === "basic");
+    if (basic.length > 0) candidates = basic;
   }
+  if (candidates.length === 0) return null;
 
-  res.json({ order, missing, ready: missing.length === 0 });
-});
-
-// POST /api/ai/order/save — simpan order ke sistem
-router.post("/ai/order/save", requireAuth, async (req, res): Promise<void> => {
-  const parsed = SaveBody.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid request body" });
-    return;
+  const c = (color || "").trim().toLowerCase();
+  if (!c) return null;
+  const aliases = COLOR_ALIASES[c] ?? [color as string];
+  for (const alias of aliases) {
+    const hit = candidates.find(r => (r.colorName || "").toLowerCase() === alias.toLowerCase());
+    if (hit) return hit;
   }
-  const order = parsed.data.order as ParsedOrder;
-  const mode = parsed.data.mode;
+  return null;
+}
 
-  try {
-    const result = mode === "pax"
-      ? await savePaxOrder(order, req)
-      : await saveUnitOrder(order);
-    res.json(result);
-  } catch (err) {
-    console.error("[AI] save order failed:", err);
-    res.status(500).json({ error: (err as Error).message || "Gagal menyimpan order" });
-  }
-});
+/**
+ * Sumber pembelian bisa ditulis ringkas ("LLJ MARKETING") sementara master
+ * memakai nama lengkap ("LLJ MARKETING SDN BHD"). Pakai master yang cocok
+ * kalau ada, jangan buat duplikat.
+ */
+async function resolveStore(source: string | null, method: string | null, country: string | null): Promise<{ name: string; created: boolean } | null> {
+  if (!source) return null;
+  const type = method === "Online Store" ? "online" : "offline";
+  const needle = source.trim().toLowerCase();
 
-/** Cari jastiper yang sudah ada (cocok nama / username), kalau tidak ada dibuat baru. */
+  const rows = await db.select().from(masterStoresTable).where(eq(masterStoresTable.type, type));
+  const hit = rows.find(r => {
+    const name = r.name.trim().toLowerCase();
+    return name === needle || name.startsWith(`${needle} `);
+  });
+  if (hit) return { name: hit.name, created: false };
+
+  const created = await ensureStore(source, type, country ?? null);
+  return created ? { name: created.store.name, created: created.created } : null;
+}
+
+// ─── Profile, batch, companion ───────────────────────────────────────────────
+
+/** Cari jastiper yang sudah ada (cocok nama / WhatsApp), kalau tidak ada dibuat baru. */
 async function resolveProfile(order: ParsedOrder): Promise<{ profile: any; created: boolean }> {
   const name = (order.name || "").trim();
   if (name) {
+    if (order.whatsapp) {
+      const byWa = await db
+        .select()
+        .from(jastiperProfilesTable)
+        .where(ilike(jastiperProfilesTable.whatsapp, order.whatsapp))
+        .limit(1);
+      if (byWa.length > 0) return { profile: byWa[0], created: false };
+    }
     const conditions = [ilike(jastiperProfilesTable.name, name)];
     if (order.username) conditions.push(ilike(jastiperProfilesTable.instagram, order.username));
     const existing = await db
@@ -778,6 +1212,7 @@ async function resolveProfile(order: ParsedOrder): Promise<{ profile: any; creat
       const patch: Record<string, any> = {};
       if (!profile.whatsapp && order.whatsapp) patch.whatsapp = order.whatsapp;
       if (!profile.instagram && order.username) patch.instagram = order.username;
+      if (!profile.threadsUsername && order.username) patch.threadsUsername = order.username;
       if (Object.keys(patch).length > 0) {
         const [updated] = await db
           .update(jastiperProfilesTable)
@@ -797,170 +1232,14 @@ async function resolveProfile(order: ParsedOrder): Promise<{ profile: any; creat
       name,
       whatsapp: order.whatsapp,
       instagram: order.username,
-      threadsUsername: null,
+      threadsUsername: order.username,
     })
     .returning();
   return { profile: created, created: true };
 }
 
-async function savePaxOrder(order: ParsedOrder, req: any) {
-  if (!order.name) throw new Error("Nama jastiper belum ada");
-  if (!order.departureDate || !order.returnDate) throw new Error("Tanggal trip belum lengkap");
-
-  const { profile, created: profileCreated } = await resolveProfile(order);
-
-  // Kawan (nama PAX selain jastiper utama) -> companion milik jastiper ini
-  const companionIds: number[] = [];
-  for (const paxName of order.paxNames) {
-    const clean = paxName.trim();
-    if (!clean || clean.toLowerCase() === (order.name || "").toLowerCase()) continue;
-    const existing = await db
-      .select()
-      .from(jastiperCompanionsTable)
-      .where(and(eq(jastiperCompanionsTable.profileId, profile.id), ilike(jastiperCompanionsTable.name, clean)))
-      .limit(1);
-    let companionId: number;
-    if (existing.length > 0) {
-      companionId = existing[0].id;
-    } else {
-      const [createdCompanion] = await db
-        .insert(jastiperCompanionsTable)
-        .values({ profileId: profile.id, name: clean })
-        .returning();
-      companionId = createdCompanion.id;
-    }
-    if (!companionIds.includes(companionId)) companionIds.push(companionId);
-  }
-
-  const batchName = await nextBatchName(order.country);
-  const storeType = order.method === "Offline Store" ? "Offline" : "Online";
-  const storeName = order.source ? `${order.source} (${storeType})` : null;
-
-  const [batch] = await db
-    .insert(jastiperBatchesTable)
-    .values({
-      profileId: profile.id,
-      batchName,
-      batchOrder: 1,
-      country: order.country,
-      city: order.city,
-      storeName,
-      departureDate: order.departureDate,
-      returnDate: order.returnDate,
-      totalUnit: order.quota ?? 0,
-      procurementMethod: order.method,
-      status: "deal",
-      notes: buildNotes(order),
-      createdBy: req?.user?.email ?? null,
-      updatedBy: null,
-      optionalEvents: [
-        { type: "berangkat", date: order.departureDate, isCompleted: false },
-        { type: "kepulangan", date: order.returnDate, isCompleted: false },
-      ],
-    })
-    .returning();
-
-  if (companionIds.length > 0) {
-    await db.insert(batchCompanionsTable).values(companionIds.map(companionId => ({ batchId: batch.id, companionId })));
-  }
-
-  // Biaya batch (item unit HP belum ada)
-  const createdCosts: any[] = [];
-  if (order.feeTotal != null && order.feeTotal > 0) {
-    const paid = order.feePaid ?? 0;
-    const [fee] = await db
-      .insert(costItemsTable)
-      .values({
-        batchId: batch.id,
-        category: "fee_jastip",
-        itemName: "Fee Jastip",
-        amount: order.feeTotal,
-        quantity: 1,
-        paidAmount: paid,
-        isPaid: paid >= order.feeTotal,
-        paidDate: paid >= order.feeTotal ? new Date().toISOString().split("T")[0] : null,
-        currency: "IDR",
-        exchangeRate: "1",
-      })
-      .returning();
-    createdCosts.push(fee);
-  }
-  if (order.dusTotal != null && order.dusTotal > 0) {
-    const [dus] = await db
-      .insert(costItemsTable)
-      .values({
-        batchId: batch.id,
-        category: "dus",
-        itemName: "Dus HP",
-        amount: order.dusTotal,
-        quantity: 1,
-        paidAmount: 0,
-        isPaid: false,
-        currency: "IDR",
-        exchangeRate: "1",
-      })
-      .returning();
-    createdCosts.push(dus);
-  }
-  if (order.ongkirIndo != null && order.ongkirIndo > 0) {
-    const [ongkir] = await db
-      .insert(costItemsTable)
-      .values({
-        batchId: batch.id,
-        category: "ongkir_indo",
-        itemName: "Ongkir Indo",
-        amount: order.ongkirIndo,
-        quantity: 1,
-        paidAmount: 0,
-        isPaid: false,
-        currency: "IDR",
-        exchangeRate: "1",
-      })
-      .returning();
-    createdCosts.push(ongkir);
-  }
-  if (order.ongkirLuar != null && order.ongkirLuar > 0) {
-    const qty = order.quota ?? 1;
-    const perUnit = Math.round(order.ongkirLuar / qty);
-    const [ongkir] = await db
-      .insert(costItemsTable)
-      .values({
-        batchId: batch.id,
-        category: "ongkir_cina",
-        itemName: "Ongkir Luar Negeri",
-        amount: perUnit,
-        quantity: qty,
-        paidAmount: 0,
-        isPaid: false,
-        currency: "RMB",
-        exchangeRate: String(order.exchangeRate ?? 1),
-        originalAmount: perUnit,
-        country: order.country || "China",
-      })
-      .returning();
-    createdCosts.push(ongkir);
-  }
-
-  if (order.source) {
-    await ensureStore(order.source, order.method === "Offline Store" ? "offline" : "online", order.country ?? null);
-  }
-
-  await renumberBatchCodes();
-  const [savedBatch] = await db.select().from(jastiperBatchesTable).where(eq(jastiperBatchesTable.id, batch.id));
-
-  return {
-    ok: true,
-    kind: "pax" as const,
-    profile: { id: profile.id, name: profile.name, code: profile.jastiperCode, created: profileCreated },
-    batch: { id: savedBatch.id, batchCode: savedBatch.batchCode, batchName: savedBatch.batchName },
-    companions: companionIds.length,
-    costs: createdCosts.map(c => ({ id: c.id, category: c.category, amount: c.amount })),
-    units: 0,
-  };
-}
-
 /** Cari batch: lewat kode batch, nama batch, atau nama jastiper. */
-async function resolveBatch(ref: string | null): Promise<any | null> {
+async function resolveBatch(ref: string | null): Promise<{ batch: any; profile: any } | null> {
   if (!ref) return null;
   const clean = ref.trim();
   const base = db
@@ -980,7 +1259,316 @@ async function resolveBatch(ref: string | null): Promise<any | null> {
   return null;
 }
 
-async function saveUnitOrder(order: ParsedOrder) {
+/** Jastiper dengan nama yang sama — untuk memberitahu user "sudah ada atau belum". */
+async function findProfileByName(name: string | null): Promise<{ id: number; name: string; code: string; batches: number } | null> {
+  if (!name) return null;
+  const rows = await db
+    .select({ id: jastiperProfilesTable.id, name: jastiperProfilesTable.name, code: jastiperProfilesTable.jastiperCode })
+    .from(jastiperProfilesTable)
+    .where(ilike(jastiperProfilesTable.name, name.trim()))
+    .limit(1);
+  if (rows.length === 0) return null;
+  const batches = await db
+    .select({ id: jastiperBatchesTable.id })
+    .from(jastiperBatchesTable)
+    .where(eq(jastiperBatchesTable.profileId, rows[0].id));
+  return { id: rows[0].id, name: rows[0].name, code: rows[0].code, batches: batches.length };
+}
+
+async function findOrCreateCompanion(profileId: number, name: string): Promise<number> {
+  const existing = await db
+    .select()
+    .from(jastiperCompanionsTable)
+    .where(and(eq(jastiperCompanionsTable.profileId, profileId), ilike(jastiperCompanionsTable.name, name)))
+    .limit(1);
+  if (existing.length > 0) return existing[0].id;
+  const [created] = await db
+    .insert(jastiperCompanionsTable)
+    .values({ profileId, name })
+    .returning();
+  return created.id;
+}
+
+// ─── Simpan: batch baru ──────────────────────────────────────────────────────
+
+export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
+  if (!order.name) throw new Error("Nama jastiper belum ada");
+  if (!order.departureDate || !order.returnDate) throw new Error("Tanggal trip belum lengkap");
+
+  const { profile, created: profileCreated } = await resolveProfile(order);
+
+  // Kawan: pembawa unit + nama PAX yang bukan jastiper itu sendiri
+  const companionByName = new Map<string, number>();
+  const names = new Set<string>();
+  for (const carrier of order.carriers) if (carrier.name) names.add(carrier.name.trim());
+  for (const pax of order.paxNames) if (pax) names.add(pax.trim());
+  for (const raw of names) {
+    if (!raw) continue;
+    if (raw.toLowerCase() === (profile.name || "").toLowerCase()) continue;
+    companionByName.set(raw, await findOrCreateCompanion(profile.id, raw));
+  }
+
+  const store = await resolveStore(order.source, order.method, order.country);
+  const storeType = order.method === "Online Store" ? "Online" : "Offline";
+  const storeName = store ? `${store.name} (${storeType})` : null;
+
+  const [batch] = await db
+    .insert(jastiperBatchesTable)
+    .values({
+      profileId: profile.id,
+      batchName: await nextBatchName(order.country),
+      batchOrder: 1,
+      country: order.country,
+      city: order.city,
+      storeName,
+      departureDate: order.departureDate,
+      returnDate: order.returnDate,
+      totalUnit: order.quota ?? order.units.length,
+      procurementMethod: order.method,
+      status: statusForTrip(order.departureDate, order.returnDate),
+      notes: buildNotes(order, store?.name ?? null),
+      createdBy: req?.user?.email ?? null,
+      updatedBy: null,
+      optionalEvents: [
+        { type: "berangkat", date: order.departureDate, isCompleted: false },
+        { type: "kepulangan", date: order.returnDate, isCompleted: false },
+      ],
+    })
+    .returning();
+
+  if (companionByName.size > 0) {
+    await db
+      .insert(batchCompanionsTable)
+      .values([...companionByName.values()].map(companionId => ({ batchId: batch.id, companionId })));
+  }
+
+  const variants = await loadVariants();
+  const rate = order.exchangeRate ?? 1;
+  const created: { row: any; unit: ParsedUnit }[] = [];
+
+  for (const unit of order.units) {
+    const tipe = (unit.tipe || "").trim();
+    if (!tipe) continue;
+    const variant = matchVariant(variants, tipe, unit.color);
+    const color = unit.color ?? variant?.colorName ?? null;
+    const itemName = variant ? variant.fullName : color ? `${tipe} ${color}` : tipe;
+    const amount =
+      unit.priceRupiah
+      ?? (unit.priceForeign != null ? Math.round(unit.priceForeign * rate) : null)
+      ?? unit.totalModal
+      ?? 0;
+    const owner = unit.ownerName ? companionByName.get(unit.ownerName) ?? null : null;
+    const noteParts: string[] = [];
+    if (unit.sellingPrice != null) noteParts.push(`Harga jual: ${formatRupiah(unit.sellingPrice)}`);
+
+    const [row] = await db
+      .insert(costItemsTable)
+      .values({
+        batchId: batch.id,
+        category: "unit",
+        itemName,
+        amount,
+        quantity: 1,
+        paidAmount: amount,
+        isPaid: true,
+        paidDate: today(),
+        currency: order.currency || "IDR",
+        exchangeRate: String(rate),
+        originalAmount: unit.priceForeign ?? null,
+        imei: unit.imei,
+        color,
+        series: tipe,
+        storeSource: store?.name ?? order.source ?? null,
+        country: order.country,
+        note: noteParts.length > 0 ? noteParts.join(" | ") : null,
+        iphoneId: variant?.id ?? null,
+        companionId: owner,
+      })
+      .returning();
+    created.push({ row, unit });
+  }
+
+  const unitRows = created.map(c => c.row);
+  const allUnitIds = unitRows.map(u => u.id);
+  const createdCosts: any[] = [];
+
+  // Fee jastip: SATU item untuk seluruh batch. Fee dibagi rata ke semua unit,
+  // jadi memecah per pembawa merusak perhitungan modal per unit.
+  const carrierFeeSum = order.carriers
+    .filter(c => c.fee != null && c.fee > 0)
+    .reduce((sum, c) => sum + (c.fee as number), 0);
+  const paxCount = order.paxNames.length || order.carriers.length || 1;
+  const feeCandidates = [
+    order.feeTotal,
+    carrierFeeSum > 0 ? carrierFeeSum : null,
+    order.feePerPerson != null ? order.feePerPerson * paxCount : null,
+    order.feePerUnit != null ? order.feePerUnit * (allUnitIds.length || order.quota || 1) : null,
+  ].filter((v): v is number => v != null && v > 0);
+  const feeTotal = feeCandidates.length > 0 ? Math.max(...feeCandidates) : 0;
+  if (feeTotal > 0) {
+    const dp = order.feePaid != null ? order.feePaid : feeTotal;
+    const [row] = await db
+      .insert(costItemsTable)
+      .values({
+        batchId: batch.id,
+        category: "fee_jastip",
+        itemName: "Fee Jastip",
+        amount: feeTotal,
+        quantity: 1,
+        paidAmount: dp,
+        isPaid: dp >= feeTotal,
+        paidDate: dp >= feeTotal ? today() : null,
+        currency: "IDR",
+        exchangeRate: "1",
+        unitIds: allUnitIds,
+      })
+      .returning();
+    createdCosts.push(row);
+  }
+
+  if (order.dusTotal != null && order.dusTotal > 0) {
+    const [dus] = await db
+      .insert(costItemsTable)
+      .values({
+        batchId: batch.id,
+        category: "dus",
+        itemName: "Dus HP",
+        amount: order.dusTotal,
+        quantity: 1,
+        paidAmount: order.dusTotal,
+        isPaid: true,
+        paidDate: today(),
+        currency: "IDR",
+        exchangeRate: "1",
+        unitIds: allUnitIds,
+      })
+      .returning();
+    createdCosts.push(dus);
+  }
+
+  if (order.ongkirLuar != null && order.ongkirLuar > 0) {
+    // Sama seperti form "Tambah Biaya Lainnya": nominal asing (total batch)
+    // disimpan penuh, amount = nominal x kurs, quantity 1, dibagi rata per unit.
+    const unitQty = allUnitIds.length || order.quota || 1;
+    const country = order.country ?? "China";
+    const currency = order.currency || "RMB";
+    let nominal = order.ongkirLuarForeign;
+    if (nominal != null && rate > 0) {
+      const asTotal = Math.round(nominal * rate);
+      const asPerUnit = Math.round(nominal * rate * unitQty);
+      const stated = order.ongkirLuarTotal;
+      if (stated != null && stated > 0 && Math.abs(asPerUnit - stated) < Math.abs(asTotal - stated)) {
+        nominal = Math.round(nominal * unitQty);
+      }
+    }
+    const rupiahTotal = order.ongkirLuarTotal ?? Math.round(order.ongkirLuar * unitQty);
+    const amount = nominal != null && rate > 1 ? Math.round(nominal * rate) : rupiahTotal;
+    if (amount > 0) {
+      const itemName = nominal != null
+        ? `Ongkir Luar Negeri - ${country} (${currency} ${formatNumberId(nominal)})`
+        : `Ongkir Luar Negeri - ${country}`;
+      const [ongkir] = await db
+        .insert(costItemsTable)
+        .values({
+          batchId: batch.id,
+          category: "ongkir_cina",
+          itemName,
+          amount,
+          quantity: 1,
+          paidAmount: amount,
+          isPaid: true,
+          paidDate: today(),
+          currency,
+          exchangeRate: String(rate),
+          originalAmount: nominal ?? null,
+          country,
+          unitIds: allUnitIds,
+        })
+        .returning();
+      createdCosts.push(ongkir);
+    }
+  }
+
+  if (order.ongkirIndo != null && order.ongkirIndo > 0) {
+    const [ongkir] = await db
+      .insert(costItemsTable)
+      .values({
+        batchId: batch.id,
+        category: "ongkir_indo",
+        itemName: "Ongkir Indo",
+        amount: order.ongkirIndo,
+        quantity: 1,
+        paidAmount: order.ongkirIndo,
+        isPaid: true,
+        paidDate: today(),
+        currency: "IDR",
+        exchangeRate: "1",
+        unitIds: allUnitIds,
+      })
+      .returning();
+    createdCosts.push(ongkir);
+  }
+
+  const pajakUnits = created.filter(c => c.unit.extraPajak != null);
+  if (order.pajak != null && order.pajak > 0) {
+    const unitAmounts: Record<number, number> = {};
+    for (const c of pajakUnits) unitAmounts[c.row.id] = c.unit.extraPajak as number;
+    const custom = Object.keys(unitAmounts).length > 0;
+    // Form backend: kalau pajak per unit, item-nya berisi satu "Pajak Orang N"
+    // untuk setiap unit yang kena pajak dan totalnya = jumlah pajak per unit.
+    const taxedUnitIds = Object.keys(unitAmounts).map(Number);
+    const amount = custom
+      ? Object.values(unitAmounts).reduce((s, v) => s + v, 0)
+      : order.pajak;
+    const itemName = taxedUnitIds.map((_, idx) => `Pajak Orang ${idx + 1}`).join(", ")
+      || (allUnitIds.length > 0
+        ? allUnitIds.map((_, idx) => `Pajak Orang ${idx + 1}`).join(", ")
+        : "Pajak Orang 1");
+    const [pajak] = await db
+      .insert(costItemsTable)
+      .values({
+        batchId: batch.id,
+        category: "pajak",
+        itemName,
+        amount,
+        quantity: 1,
+        paidAmount: 0,
+        isPaid: false,
+        currency: "IDR",
+        exchangeRate: "1",
+        unitId: custom ? (taxedUnitIds[0] ?? null) : (allUnitIds[0] ?? null),
+        unitIds: custom ? taxedUnitIds : allUnitIds,
+        unitAmounts: custom ? unitAmounts : null,
+      })
+      .returning();
+    createdCosts.push(pajak);
+  }
+
+  await renumberBatchCodes();
+  const [savedBatch] = await db.select().from(jastiperBatchesTable).where(eq(jastiperBatchesTable.id, batch.id));
+
+  const totalModal = [...unitRows, ...createdCosts].reduce((sum, c) => sum + (c.amount || 0), 0);
+  const pending: string[] = [];
+  if (order.pajak == null) pending.push("Pajak Orang 1/2 masih menyusul");
+  if (order.units.some(u => !u.imei)) pending.push("IMEI unit masih menyusul");
+
+  return {
+    ok: true,
+    intent: "new-batch" as const,
+    profile: { id: profile.id, name: profile.name, code: profile.jastiperCode, created: profileCreated },
+    batch: { id: savedBatch.id, batchCode: savedBatch.batchCode, batchName: savedBatch.batchName, status: savedBatch.status },
+    store: storeName,
+    companions: [...companionByName.entries()].map(([name, id]) => ({ id, name })),
+    units: unitRows.map(u => ({ id: u.id, itemName: u.itemName, imei: u.imei, amount: u.amount, companionId: u.companionId })),
+    costs: createdCosts.map(c => ({ id: c.id, category: c.category, itemName: c.itemName, amount: c.amount })),
+    totalModal,
+    pending,
+  };
+}
+
+// ─── Simpan: tambah unit ke batch yang sudah ada ─────────────────────────────
+
+async function saveUnitsToBatch(order: ParsedOrder) {
   const found = await resolveBatch(order.batchRef);
   if (!found) throw new Error(`Batch "${order.batchRef}" tidak ditemukan`);
   const batch = found.batch;
@@ -988,39 +1576,56 @@ async function saveUnitOrder(order: ParsedOrder) {
 
   if (order.units.length === 0) throw new Error("Tidak ada data item HP untuk disimpan");
 
+  const companionByName = new Map<string, number>();
+  const names = new Set<string>();
+  for (const unit of order.units) if (unit.ownerName) names.add(unit.ownerName.trim());
+  for (const pax of order.paxNames) if (pax) names.add(pax.trim());
+  for (const raw of names) {
+    if (!raw) continue;
+    if (profile && raw.toLowerCase() === (profile.name || "").toLowerCase()) continue;
+    companionByName.set(raw, await findOrCreateCompanion(profile.id, raw));
+  }
+
+  const variants = await loadVariants();
+  const rate = order.exchangeRate ?? 1;
   const createdUnits: any[] = [];
   for (const unit of order.units) {
     const tipe = (unit.tipe || "").trim();
     if (!tipe) continue;
-    const color = (unit.color || "").trim() || null;
-    const itemName = color && !tipe.toLowerCase().includes(color.toLowerCase())
-      ? `${tipe} ${color}`
-      : tipe;
-    const rate = order.exchangeRate ?? 1;
-    const totalModal = unit.totalModal != null
-      ? unit.totalModal
-      : unit.priceRmb != null
-        ? Math.round(unit.priceRmb * rate) + (unit.extraCost ?? 0)
-        : (unit.extraCost ?? 0);
+    const variant = matchVariant(variants, tipe, unit.color);
+    const color = unit.color ?? variant?.colorName ?? null;
+    const itemName = variant ? variant.fullName : color ? `${tipe} ${color}` : tipe;
+    const amount =
+      unit.priceRupiah
+      ?? (unit.priceForeign != null ? Math.round(unit.priceForeign * rate) : null)
+      ?? unit.totalModal
+      ?? 0;
+    const owner = unit.ownerName ? companionByName.get(unit.ownerName) ?? null : null;
+    const noteParts: string[] = [];
+    if (unit.sellingPrice != null) noteParts.push(`Harga jual: ${formatRupiah(unit.sellingPrice)}`);
+
     const [row] = await db
       .insert(costItemsTable)
       .values({
         batchId: batch.id,
         category: "unit",
         itemName,
-        amount: totalModal,
+        amount,
         quantity: 1,
-        paidAmount: 0,
-        isPaid: false,
-        currency: "IDR",
+        paidAmount: amount,
+        isPaid: true,
+        paidDate: today(),
+        currency: order.currency || "IDR",
         exchangeRate: String(rate),
-        originalAmount: unit.priceRmb ?? null,
+        originalAmount: unit.priceForeign ?? null,
         imei: unit.imei,
         color,
         series: tipe,
-        storeSource: order.source,
+        storeSource: order.source ?? null,
         country: order.country,
-        note: unit.sellingPrice != null ? `Harga jual: ${formatRupiah(unit.sellingPrice)}` : null,
+        note: noteParts.length > 0 ? noteParts.join(" | ") : null,
+        iphoneId: variant?.id ?? null,
+        companionId: owner,
       })
       .returning();
     createdUnits.push(row);
@@ -1028,25 +1633,173 @@ async function saveUnitOrder(order: ParsedOrder) {
 
   if (createdUnits.length === 0) throw new Error("Data item HP tidak valid");
 
-  // Item dus lama ikut dibagi ke unit baru ini.
-  const dusItems = await db
+  // Item biaya lama yang belum punya unit (mis. fee & dus) ikut menerima unit baru.
+  const newUnitIds = createdUnits.map(u => u.id);
+  const shared = await db
     .select()
     .from(costItemsTable)
-    .where(and(eq(costItemsTable.batchId, batch.id), eq(costItemsTable.category, "dus")));
-  const newUnitIds = createdUnits.map(u => u.id);
-  for (const dus of dusItems) {
-    const merged = [...new Set([...(dus.unitIds || []), ...newUnitIds])];
-    await db.update(costItemsTable).set({ unitIds: merged }).where(eq(costItemsTable.id, dus.id));
+    .where(
+      and(
+        eq(costItemsTable.batchId, batch.id),
+        or(eq(costItemsTable.category, "fee_jastip"), eq(costItemsTable.category, "dus")),
+      ),
+    );
+  for (const item of shared) {
+    if (item.category === "fee_jastip") {
+      // Fee jastip dibagi rata ke semua unit, jadi unit baru ikut masuk.
+      const merged = [...new Set([...(item.unitIds ?? []), ...newUnitIds])];
+      await db
+        .update(costItemsTable)
+        .set({ unitIds: merged })
+        .where(eq(costItemsTable.id, item.id));
+      continue;
+    }
+    if (item.unitIds && item.unitIds.length > 0) continue;
+    await db
+      .update(costItemsTable)
+      .set({ unitIds: newUnitIds })
+      .where(eq(costItemsTable.id, item.id));
   }
 
   return {
     ok: true,
-    kind: "unit" as const,
+    intent: "add-units" as const,
     batch: { id: batch.id, batchCode: batch.batchCode, batchName: batch.batchName },
     jastiper: profile ? { id: profile.id, name: profile.name, code: profile.jastiperCode } : null,
-    units: createdUnits.map(u => ({ id: u.id, itemName: u.itemName, imei: u.imei, amount: u.amount })),
+    units: createdUnits.map(u => ({ id: u.id, itemName: u.itemName, imei: u.imei, amount: u.amount, companionId: u.companionId })),
     costs: [],
   };
 }
+
+// ─── Route ───────────────────────────────────────────────────────────────────
+
+const ParseBody = z.object({
+  text: z.string().min(1),
+  batchRef: z.string().optional(),
+  mode: z.enum(["pax", "unit"]).optional(),
+});
+
+const SaveBody = z.object({
+  order: z.any(),
+  mode: z.enum(["pax", "unit"]).optional(),
+});
+
+/** Petunjuk bahwa teks memuat data unit HP (dipakai untuk memanggil LLM). */
+const UNIT_HINT = /imei|harga\s*unit|total\s*modal|harga\s*jual|modal\s+(?:rmb|myr|rm|jpy|usd)|#\s*\d+\./i;
+
+// POST /api/ai/order/parse — ubah teks jadi data order terstruktur
+router.post("/ai/order/parse", requireAuth, async (req, res): Promise<void> => {
+  const parsed = ParseBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  const text = parsed.data.text;
+  const order = parseOrderText(text);
+
+  if (parsed.data.batchRef) {
+    order.batchRef = parsed.data.batchRef.trim();
+  } else if (!order.batchRef) {
+    const m = text.match(/([A-Z]{2,6}\d-\d{3})|([A-Z]{2,3}#\d{3})/);
+    if (m) order.batchRef = m[1] || m[2] || null;
+  }
+
+  // Batch tujuan? Kalau ada, order ini berarti "tambah unit ke batch itu".
+  const matchedBatch = order.batchRef ? await resolveBatch(order.batchRef) : null;
+  order.intent = matchedBatch ? "add-units" : "new-batch";
+
+  try {
+    // Unit dari LLM hanya kalau teks memang memuat data unit.
+    if (order.units.length === 0 && UNIT_HINT.test(text)) {
+      const llmUnits = await llmExtractUnits(text);
+      if (llmUnits.length > 0) order.units = llmUnits;
+    }
+
+    // Field header yang masih kosong diisi LLM (khusus order batch baru).
+    if (order.intent === "new-batch") {
+      const headerMissing = (): string[] => {
+        const list: string[] = [];
+        if (!order.name) list.push("nama jastiper");
+        if (!order.country) list.push("negara tujuan");
+        if (!order.city) list.push("kota tujuan");
+        if (!order.departureDate) list.push("tanggal berangkat");
+        if (!order.returnDate) list.push("tanggal pulang");
+        if (!order.method) list.push("metode pembelian");
+        if (order.quota == null) list.push("kuota kapasitas");
+        return list;
+      };
+
+      if (headerMissing().length > 0) {
+        const llm = await llmExtractOrder(text);
+        for (const [key, value] of Object.entries(llm)) {
+          if (key === "paxNames") continue;
+          const current = (order as any)[key];
+          const isEmpty = current == null || current === "";
+          const incoming = value as any;
+          const incomingFilled = incoming != null && incoming !== "";
+          if (isEmpty && incomingFilled) (order as any)[key] = incoming;
+        }
+        if (order.paxNames.length === 0 && llm.paxNames && llm.paxNames.length > 0) {
+          order.paxNames = llm.paxNames;
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof AiUnavailableError) {
+      res.status(502).json({
+        error: "Layanan AI sedang tidak bisa dihubungi. Cek koneksi server lalu coba lagi.",
+        aiUnavailable: true,
+      });
+      return;
+    }
+    throw err;
+  }
+
+  const missing: string[] = [];
+  if (order.intent === "add-units") {
+    if (!matchedBatch) missing.push("kode/nama batch tujuan");
+    if (order.units.length === 0) missing.push("data item HP");
+  } else {
+    if (!order.name) missing.push("nama jastiper");
+    if (!order.country) missing.push("negara tujuan");
+    if (!order.city) missing.push("kota tujuan");
+    if (!order.departureDate) missing.push("tanggal berangkat");
+    if (!order.returnDate) missing.push("tanggal pulang");
+    if (!order.method) missing.push("metode pembelian");
+    if (order.quota == null) missing.push("kuota kapasitas");
+  }
+
+  const matchedProfile = await findProfileByName(order.name);
+
+  res.json({
+    order,
+    missing,
+    ready: missing.length === 0,
+    intent: order.intent,
+    matchedProfile,
+    matchedBatch: matchedBatch
+      ? { id: matchedBatch.batch.id, batchCode: matchedBatch.batch.batchCode, batchName: matchedBatch.batch.batchName }
+      : null,
+  });
+});
+
+// POST /api/ai/order/save — simpan order ke sistem
+router.post("/ai/order/save", requireAuth, async (req, res): Promise<void> => {
+  const parsed = SaveBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid request body" });
+    return;
+  }
+  const order = parsed.data.order as ParsedOrder;
+  const intent = order.intent ?? (parsed.data.mode === "unit" ? "add-units" : "new-batch");
+
+  try {
+    const result = intent === "add-units" ? await saveUnitsToBatch(order) : await saveNewBatchOrder(order, req);
+    res.json(result);
+  } catch (err) {
+    console.error("[AI] save order failed:", err);
+    res.status(500).json({ error: (err as Error).message || "Gagal menyimpan order" });
+  }
+});
 
 export default router;

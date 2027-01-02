@@ -476,10 +476,10 @@ export const api = {
   parseJastiper: (data: { text: string; context?: any }) =>
     fetchApi("/ai/parse", { method: "POST", body: JSON.stringify(data) }, true),
 
-  parseAiOrder: (data: { text: string; mode: "pax" | "unit"; batchRef?: string; unitText?: string }) =>
+  parseAiOrder: (data: { text: string; batchRef?: string }) =>
     fetchApi("/ai/order/parse", { method: "POST", body: JSON.stringify(data) }, true),
 
-  saveAiOrder: (data: { mode: "pax" | "unit"; order: any }) =>
+  saveAiOrder: (data: { order: any }) =>
     fetchApi("/ai/order/save", { method: "POST", body: JSON.stringify(data) }, true),
 
   // Targets
@@ -891,11 +891,14 @@ export function useParseJastiper() {
 
 export function useParseAiOrder() {
   return useMutation({
-    mutationFn: (data: { text: string; mode: "pax" | "unit"; batchRef?: string; unitText?: string }) =>
+    mutationFn: (data: { text: string; batchRef?: string }) =>
       api.parseAiOrder(data) as Promise<{
         order: any;
         missing: string[];
         ready: boolean;
+        intent: "new-batch" | "add-units";
+        matchedProfile: { id: number; name: string; code: string; batches: number } | null;
+        matchedBatch: { id: number; batchCode: string; batchName: string } | null;
       }>,
   });
 }
@@ -903,7 +906,7 @@ export function useParseAiOrder() {
 export function useSaveAiOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: { mode: "pax" | "unit"; order: any }) =>
+    mutationFn: (data: { order: any }) =>
       api.saveAiOrder(data) as Promise<any>,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jastiper-profiles"] });

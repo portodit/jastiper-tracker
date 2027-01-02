@@ -348,12 +348,10 @@ function ChatRoom() {
 
   const [isExpanded, setIsExpanded] = useState(false);
 
-  const [mode, setMode] = useState<"pax" | "unit">("pax");
-
   const [text, setText] = useState("");
 
   const [messages, setMessages] = useState<Message[]>([
-    { id: "1", role: "bot", content: "Halo! Saya asisten Jastiper AI. Pilih mode: Tambah PAX baru (chat biasa), atau Tambah Unit HP ke batch yang sudah ada. Untuk PAX baru, tulis: 'Adit mau ke China' lalu lengkapi datanya." }
+    { id: "1", role: "bot", content: "Halo! Saya asisten Jastiper AI. Tempel FORM ORDER (format yang biasa dipakai) atau tulis chat biasa, mis. 'Adit mau ke China, kota Nantong'. Saya cek sendiri jastiper ini sudah ada atau belum, lalu menentukan: batch baru, atau tambah unit ke batch lama." }
   ]);
 
   const [paxDraft, setPaxDraft] = useState("");
@@ -362,9 +360,15 @@ function ChatRoom() {
 
   const [missing, setMissing] = useState<string[]>([]);
 
+  const [intent, setIntent] = useState<"new-batch" | "add-units">("new-batch");
+
+  const [matchedProfile, setMatchedProfile] = useState<any>(null);
+
+  const [matchedBatch, setMatchedBatch] = useState<any>(null);
+
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
 
-  const [selectedBatchId, setSelectedBatchId] = useState<string>("");
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("auto");
 
   const parseOrder = useParseAiOrder();
 
@@ -408,37 +412,31 @@ function ChatRoom() {
 
     setText("");
 
-    if (mode === "unit" && !selectedBatchId) {
+    // FORM ORDER utuh = parse sendiri, bukan digabung dengan pesan sebelumnya.
+    const isForm = /form\s*order|pembawa|unit\s*yang\s*dibawa/i.test(current);
 
-      pushBot("Pilih dulu batch tujuan untuk Adding Unit HP.");
+    const draft = isForm ? current : (paxDraft ? `${paxDraft}\n${current}` : current);
 
-      return;
-
-    }
-
-    const draft = mode === "pax" ? (paxDraft ? `${paxDraft}\n${current}` : current) : current;
-
-    if (mode === "pax") setPaxDraft(draft);
+    setPaxDraft(draft);
 
     parseOrder.mutate(
       {
         text: draft,
-        mode,
-        batchRef: mode === "unit" ? selectedBatch?.batchCode || selectedBatch?.batchName : undefined,
-        unitText: mode === "unit" ? current : undefined,
+        batchRef: selectedBatch?.batchCode || selectedBatch?.batchName || undefined,
       },
       {
         onSuccess: (data: any) => {
           setOrder(data.order);
           setMissing(data.missing || []);
+          setIntent(data.intent || "new-batch");
+          setMatchedProfile(data.matchedProfile || null);
+          setMatchedBatch(data.matchedBatch || null);
           if (data.ready) {
             setIsConfirmOpen(true);
           } else {
             const kurang = (data.missing || []).join(", ");
             pushBot(
-              mode === "pax"
-                ? `Sudah dapat: ${describeOrder(data.order)}. Masih kurang: ${kurang}. Lengkapi ya.`
-                : `Batch ${selectedBatch?.batchCode || ""} dipilih. Data unit belum terbaca. Masih kurang: ${kurang}. Tulis data item HP-nya (tipe, IMEI, harga RMB).`,
+              `Sudah dapat: ${describeOrder(data.order)}. Masih kurang: ${kurang}. Lengkapi ya.`,
             );
           }
         },
@@ -457,19 +455,26 @@ function ChatRoom() {
     if (!order) return;
 
     saveOrder.mutate(
-      { mode, order },
+      { order },
       {
         onSuccess: (res: any) => {
           setIsConfirmOpen(false);
-          pushBot(
-            mode === "pax"
-              ? `Berhasil! Batch ${res.batch?.batchName} (${res.batch?.batchCode}) dibuat untuk ${res.profile?.name}. Data item HP belum ada, bisa ditambahkan nanti lewat mode "Tambah Unit HP".`
-              : `Berhasil! ${res.units?.length || 0} unit HP masuk ke ${res.batch?.batchName} (${res.batch?.batchCode}).`,
-          );
+          if (res.intent === "add-units") {
+            pushBot(
+              `Berhasil! ${res.units?.length || 0} unit HP masuk ke ${res.batch?.batchName} (${res.batch?.batchCode}).`,
+            );
+          } else {
+            pushBot(
+              `Berhasil! Batch ${res.batch?.batchName} (${res.batch?.batchCode}) dibuat untuk ${res.profile?.name}` +
+              `${res.profile?.created ? " (profil baru)" : " (profil sudah ada)"}` +
+              `. ${res.units?.length || 0} unit HP + ${res.costs?.length || 0} item biaya masuk.` +
+              `${res.pending?.length ? " Catatan: " + res.pending.join("; ") + "." : ""}`,
+            );
+          }
           setOrder(null);
           setMissing([]);
           setPaxDraft("");
-          setSelectedBatchId("");
+          setSelectedBatchId("auto");
         },
         onError: (err: any) => {
           toast({ title: err?.error || "Gagal menyimpan data", variant: "destructive" });
@@ -527,46 +532,23 @@ function ChatRoom() {
 
       </div>
 
-      <div className="px-4 sm:px-5 pt-4 pb-2 bg-white border-b border-slate-100 space-y-3 shrink-0">
+      <div className="px-4 sm:px-5 pt-4 pb-2 bg-white border-b border-slate-100 space-y-2 shrink-0">
 
-        <div className="grid grid-cols-2 gap-2">
+        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Tambah ke batch lama (opsional)</p>
 
-          <button
-            onClick={() => setMode("pax")}
-            className={cn(
-              "px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide border transition-colors",
-              mode === "pax" ? "bg-indigo-600 text-white border-indigo-600" : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100",
-            )}
-          >
-            Tambah PAX Baru
-          </button>
-
-          <button
-            onClick={() => setMode("unit")}
-            className={cn(
-              "px-3 py-2 rounded-xl text-[11px] font-black uppercase tracking-wide border transition-colors",
-              mode === "unit" ? "bg-indigo-600 text-white border-indigo-600" : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100",
-            )}
-          >
-            Tambah Unit HP
-          </button>
-
-        </div>
-
-        {mode === "unit" && (
-          <Select value={selectedBatchId} onValueChange={setSelectedBatchId}>
-            <SelectTrigger className="h-9 rounded-xl text-xs font-bold border-slate-200">
-              <SelectValue placeholder="Pilih batch tujuan..." />
-            </SelectTrigger>
-            <SelectContent className="max-h-56">
-              {batches.map(b => (
-                <SelectItem key={b.id} value={String(b.id)} className="text-xs">
-                  {b.batchCode || b.batchName} — {profileName(b.profileId)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        <Select value={selectedBatchId} onValueChange={setSelectedBatchId}>
+          <SelectTrigger className="h-9 rounded-xl text-xs font-bold border-slate-200">
+            <SelectValue placeholder="Deteksi otomatis dari teks..." />
+          </SelectTrigger>
+          <SelectContent className="max-h-56">
+            <SelectItem value="auto" className="text-xs">Deteksi otomatis dari teks</SelectItem>
+            {batches.map(b => (
+              <SelectItem key={b.id} value={String(b.id)} className="text-xs">
+                {b.batchCode || b.batchName} — {profileName(b.profileId)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
       </div>
 
@@ -591,7 +573,7 @@ function ChatRoom() {
       <div className="p-3 sm:p-4 bg-white border-t border-slate-100 flex gap-3 items-end shrink-0">
 
         <Textarea
-          placeholder={mode === "pax" ? "Contoh: Adit mau ke China, kota Nantong..." : "Contoh: iPhone 13 256GB Starlight, IMEI 35147..., 2800 RMB"}
+          placeholder="Tempel FORM ORDER, atau tulis: Adit mau ke China, kota Nantong..."
           className="flex-1 resize-none bg-slate-50 border-none rounded-2xl text-sm font-medium focus:ring-primary/10 transition-all p-4 h-14 min-h-0"
           value={text}
           onChange={e => setText(e.target.value)}
@@ -612,57 +594,66 @@ function ChatRoom() {
 
             <div className="space-y-4 mt-2">
 
-              {mode === "pax" ? (
-                <>
+              <div className={cn(
+                "p-3 rounded-2xl border text-[11px] font-bold",
+                intent === "add-units"
+                  ? "bg-blue-50 border-blue-200 text-blue-800"
+                  : matchedProfile
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-amber-50 border-amber-200 text-amber-800",
+              )}>
+                {intent === "add-units" ? (
+                  <>Unit akan ditambahkan ke batch <b>{matchedBatch?.batchCode || order.batchRef}</b> — {matchedBatch?.batchName}.</>
+                ) : matchedProfile ? (
+                  <>Jastiper <b>{order.name}</b> sudah ada ({matchedProfile.code}, {matchedProfile.batches} batch) — dibuat batch baru.</>
+                ) : (
+                  <>Jastiper <b>{order.name || "-"}</b> belum ada — profil & batch baru dibuat.</>
+                )}
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{order.name || "-"}</p></div>
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{order.city || "-"}<span className="text-xs font-bold text-slate-500"> · {order.country || "-"}</span></p></div>
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{order.name || "-"}</p></div>
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{order.city || "-"}<span className="text-xs font-bold text-slate-500"> · {order.country || "-"}</span></p></div>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{order.departureDate || "-"}</p></div>
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{order.returnDate || "-"}</p></div>
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Berangkat</p><p className="font-black text-black">{order.departureDate || "-"}</p></div>
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Pulang</p><p className="font-black text-black">{order.returnDate || "-"}</p></div>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Metode</p><p className="font-black text-black text-xs uppercase">{order.method || "-"}</p></div>
-                    <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Kuota / PAX</p><p className="font-black text-black text-xs uppercase">{order.quota || 0} unit · {order.paxNames?.length || 0} pax</p></div>
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Metode</p><p className="font-black text-black text-xs uppercase">{order.method || "-"}</p></div>
+                <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Kuota / PAX</p><p className="font-black text-black text-xs uppercase">{order.quota || 0} unit · {order.paxNames?.length || 0} pax</p></div>
+              </div>
 
-                  {(order.source || order.feeTotal != null || order.dusTotal != null || order.ongkirLuar != null || order.ongkirIndo != null || order.pajak != null || order.exchangeRate != null || order.paxNames?.length > 0) && (
-                  <div className="p-3 rounded-2xl bg-slate-50 border text-xs font-bold text-slate-600 space-y-1">
-                    {order.source && <p>Sumber: {order.source}</p>}
-                    {order.feeTotal != null && <p>Fee Jastip: {rp(order.feeTotal)} {order.feePaid ? `(DP ${rp(order.feePaid)})` : "(belum dibayar)"}</p>}
-                    {order.dusTotal != null && <p>Dus: {rp(order.dusTotal)}</p>}
-                    {order.ongkirLuar != null && <p>Ongkir Luar: {rp(order.ongkirLuar)}</p>}
-                    {order.ongkirIndo != null && <p>Ongkir Indo: {rp(order.ongkirIndo)}</p>}
-                    {order.pajak != null && <p>Pajak: {rp(order.pajak)}</p>}
-                    {order.exchangeRate != null && <p>Kurs RMB: Rp {Number(order.exchangeRate).toLocaleString("id-ID")}</p>}
-                    {order.paxNames?.length > 0 && <p>Kawan: {order.paxNames.join(", ")}</p>}
-                  </div>
-                  )}
+              {(order.source || order.feeTotal != null || order.dusTotal != null || order.ongkirLuar != null || order.ongkirIndo != null || order.pajak != null || order.exchangeRate != null || order.paxNames?.length > 0) && (
+              <div className="p-3 rounded-2xl bg-slate-50 border text-xs font-bold text-slate-600 space-y-1">
+                {order.source && <p>Sumber: {order.source}</p>}
+                {order.feeTotal != null && <p>Fee Jastip: {rp(order.feeTotal)}{order.feePerPerson != null ? ` (${rp(order.feePerPerson)}/orang)` : ""} {order.feePaid ? `(DP ${rp(order.feePaid)})` : "(tanpa DP)"}</p>}
+                {order.dusTotal != null && <p>Dus: {rp(order.dusTotal)}</p>}
+                {order.ongkirLuar != null && <p>Ongkir Luar: {rp(order.ongkirLuar)} / unit</p>}
+                {order.ongkirIndo != null && <p>Ongkir Indo: {rp(order.ongkirIndo)}</p>}
+                {order.pajak != null && <p>Pajak: {rp(order.pajak)}</p>}
+                {order.exchangeRate != null && <p>Kurs {order.currency || "MYR"}: Rp {Number(order.exchangeRate).toLocaleString("id-ID")}</p>}
+                {order.paxNames?.length > 0 && <p>Kawan: {order.paxNames.join(", ")}</p>}
+              </div>
+              )}
 
-                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
-                    Batch ini dibuat tanpa data unit HP. Unit HP bisa ditambahkan setelahnya lewat mode "Tambah Unit HP".
-                  </div>
-
-                </>
+              {(order.units || []).length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-black text-slate-500 uppercase">Unit HP ({(order.units || []).length})</p>
+                  {(order.units || []).map((u: any, i: number) => (
+                    <div key={i} className="p-3 rounded-2xl border border-slate-200 text-xs">
+                      <p className="font-black text-black">#{i + 1} {u.tipe || "-"} {u.color ? `· ${u.color}` : ""}</p>
+                      <p className="text-slate-500 mt-0.5">IMEI {u.imei || "menyusul"} · Modal {rp(u.priceRupiah || u.totalModal || 0)}{u.sellingPrice ? ` · Jual ${rp(u.sellingPrice)}` : ""}</p>
+                      {u.ownerName && <p className="text-slate-500">Pembawa: {u.ownerName}</p>}
+                    </div>
+                  ))}
+                </div>
               ) : (
-                <>
-
-                  <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Batch Tujuan</p><p className="font-black text-black">{selectedBatch?.batchCode} — {selectedBatch?.batchName}</p></div>
-
-                  <div className="space-y-2">
-                    {(order.units || []).map((u: any, i: number) => (
-                      <div key={i} className="p-3 rounded-2xl border border-slate-200 text-xs">
-                        <p className="font-black text-black">{u.tipe || "-"} {u.color ? `· ${u.color}` : ""}</p>
-                        <p className="text-slate-500 mt-0.5">IMEI {u.imei || "-"} · Modal {rp(u.totalModal || 0)}{u.sellingPrice ? ` · Jual ${rp(u.sellingPrice)}` : ""}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                </>
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                  Data item HP belum ada di teks ini. Batch tetap dibuat, unit bisa menyusul lewat chat AI.
+                </div>
               )}
 
               <div className="sticky bottom-0 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-3 pb-1 bg-white border-t border-slate-100 space-y-3">

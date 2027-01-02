@@ -1054,7 +1054,7 @@ export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost
       currency: lainnyaForm.currency || "IDR",
       exchangeRate: rate,
       country: selectedCategory === "ongkir_cina" ? (lainnyaForm.country || "China") : undefined,
-      originalAmount: selectedCategory === "ongkir_cina" ? nominal : undefined,
+      originalAmount: selectedCategory === "ongkir_cina" ? nominal : null,
       unitId,
       unitIds: selectedCategory === "dus"
         ? (lainnyaForm.dusUnitIds && lainnyaForm.dusUnitIds.length > 0 ? lainnyaForm.dusUnitIds : [])

@@ -29,7 +29,7 @@ const CreateCostSchema = z.object({
   iphoneId: z.number().optional().nullable(),
   currency: z.enum(CURRENCIES).default("IDR"),
   exchangeRate: z.number().default(1),
-  originalAmount: z.number().optional(),
+  originalAmount: z.number().nullable().optional(),
   series: z.string().optional().nullable(),
   unitAmounts: z.record(z.string(), z.number()).optional().nullable(),
   storeSource: z.string().optional().nullable(),
