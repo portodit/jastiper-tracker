@@ -451,12 +451,15 @@ function parseUnitBlock(title: string, lines: string[], ownerName: string | null
   const unit = emptyUnit();
   unit.ownerName = ownerName;
 
-  const colorMatch = title.match(/\(([^)]+)\)\s*$/);
+  // Buang penanda di judul: penomoran "(#1)" dan kode bergaya "[9C]".
+  // Tanpa ini warna di dalam kurung tidak terbaca -> nama unit tidak match master.
+  let rest = title.trim().replace(/\s*\(#\d+\)\s*$/i, "").replace(/\[[^\]]{1,8}\]/g, "").trim();
+  const colorMatch = rest.match(/\(([^)]+)\)\s*$/);
   if (colorMatch) {
     unit.color = colorMatch[1].trim();
-    unit.tipe = title.slice(0, colorMatch.index).trim();
+    unit.tipe = rest.slice(0, colorMatch.index).trim();
   } else {
-    unit.tipe = title.trim();
+    unit.tipe = rest;
   }
 
   for (const line of lines) {
@@ -1105,6 +1108,28 @@ const COLOR_ALIASES: Record<string, string[]> = {
   "blue titanium": ["Blue Titanium"],
   "white titanium": ["White Titanium"],
   "black titanium": ["Black Titanium"],
+  // Mandarin (form order daribuyer China sering pakai warna Mandarin)
+  蓝色: ["Blue"],
+  蓝: ["Blue"],
+  紫色: ["Purple"],
+  紫: ["Purple"],
+  黑色: ["Black"],
+  黑: ["Black"],
+  白色: ["White"],
+  白: ["White"],
+  红色: ["Red"],
+  红: ["Red"],
+  绿色: ["Green"],
+  绿: ["Green"],
+  粉色: ["Pink"],
+  粉: ["Pink"],
+  金色: ["Gold"],
+  金: ["Gold"],
+  银色: ["Silver"],
+  银: ["Silver"],
+  午夜色: ["Midnight"],
+  星色: ["Starlight"],
+  深蓝色: ["Pacific Blue", "Blue"],
   "alpine green": ["Alpine Green"],
   "sierra blue": ["Sierra Blue"],
   "product red": ["Product Red"],
@@ -1127,10 +1152,36 @@ async function loadVariants(): Promise<VariantRow[]> {
 }
 
 /**
- * Cocokkan "iPhone 13 128GB (Starlight)" ke varian master.
- * Tanpa warna yang cocok -> null (jangan menebak, harga proyeksi jadi tidak ketemu).
+ * Kandidat nama warna dari teks: bisa "Biru / 蓝色" (satu warna, dua bahasa)
+ * atau warna yang ikut disebut di dalam tipe. Alias marketing & Mandarin
+ * dipetakan ke warna master lewat COLOR_ALIASES.
  */
-function matchVariant(rows: VariantRow[], tipe: string | null, color: string | null): VariantRow | null {
+function colorCandidates(color: string | null, tipe: string | null): string[] {
+  const out: string[] = [];
+  const push = (s: string) => {
+    const k = s.trim().toLowerCase();
+    if (k && !out.includes(k)) out.push(k);
+  };
+  for (const part of (color || "").split(/[\/,、]|\bor\b|\bdan\b|\bou\b/)) push(part);
+  const tl = (tipe || "").toLowerCase();
+  for (const key of Object.keys(COLOR_ALIASES)) {
+    if (tl.includes(key)) push(key);
+  }
+  return out;
+}
+
+/**
+ * Cocokkan "iPhone 13 128GB (Starlight)" ke varian master.
+ * Warna harus cocok -> `colorKnown` true, nama item pakai full_name master.
+ * Warna tidak diketahui tapi seri+storage+varian cocok -> tetap dikembalikan
+ * supaya harga proyeksi (yang bergantung model+storage) ketemu; `colorKnown`
+ * false supaya nama item tidak mengklaim warna yang belum pasti.
+ */
+function matchVariant(
+  rows: VariantRow[],
+  tipe: string | null,
+  color: string | null,
+): { row: VariantRow; colorKnown: boolean } | null {
   const t = (tipe || "").toLowerCase();
   const seriesMatch = t.match(/iphone\s*(\d+)\s*(pro\s*max|pro|max|plus|mini)?/);
   if (!seriesMatch) return null;
@@ -1155,14 +1206,14 @@ function matchVariant(rows: VariantRow[], tipe: string | null, color: string | n
   }
   if (candidates.length === 0) return null;
 
-  const c = (color || "").trim().toLowerCase();
-  if (!c) return null;
-  const aliases = COLOR_ALIASES[c] ?? [color as string];
-  for (const alias of aliases) {
-    const hit = candidates.find(r => (r.colorName || "").toLowerCase() === alias.toLowerCase());
-    if (hit) return hit;
+  for (const c of colorCandidates(color, tipe)) {
+    const aliases = COLOR_ALIASES[c] ?? [c];
+    for (const alias of aliases) {
+      const hit = candidates.find(r => (r.colorName || "").toLowerCase() === alias.toLowerCase());
+      if (hit) return { row: hit, colorKnown: true };
+    }
   }
-  return null;
+  return { row: candidates[0], colorKnown: false };
 }
 
 /**
@@ -1349,9 +1400,15 @@ export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
   for (const unit of order.units) {
     const tipe = (unit.tipe || "").trim();
     if (!tipe) continue;
-    const variant = matchVariant(variants, tipe, unit.color);
-    const color = unit.color ?? variant?.colorName ?? null;
-    const itemName = variant ? variant.fullName : color ? `${tipe} ${color}` : tipe;
+    const match = matchVariant(variants, tipe, unit.color);
+    const variant = match?.row ?? null;
+    const color = match?.colorKnown ? (variant?.colorName ?? null) : (unit.color ?? variant?.colorName ?? null);
+    // Warna belum pasti -> jangan pakai full_name master (nama warna bisa
+    // keliru), pakai label model saja supaya harga proyeksi tetap ketemu.
+    const modelLabel = variant ? `${variant.series} ${variant.variant} ${variant.storage}` : tipe;
+    const itemName = variant
+      ? (match?.colorKnown ? variant.fullName : modelLabel)
+      : color ? `${tipe} ${color}` : tipe;
     const amount =
       unit.priceRupiah
       ?? (unit.priceForeign != null ? Math.round(unit.priceForeign * rate) : null)
@@ -1377,7 +1434,7 @@ export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
         originalAmount: unit.priceForeign ?? null,
         imei: unit.imei,
         color,
-        series: tipe,
+        series: modelLabel,
         storeSource: store?.name ?? order.source ?? null,
         country: order.country,
         note: noteParts.length > 0 ? noteParts.join(" | ") : null,
@@ -1404,7 +1461,11 @@ export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
     order.feePerPerson != null ? order.feePerPerson * paxCount : null,
     order.feePerUnit != null ? order.feePerUnit * (allUnitIds.length || order.quota || 1) : null,
   ].filter((v): v is number => v != null && v > 0);
-  const feeTotal = feeCandidates.length > 0 ? Math.max(...feeCandidates) : 0;
+  // Total eksplisit menang: kalau user Edit Data di form AI, angka yang dia
+  // ketik harus dipakai, bukan terbesar dari semua tebakan.
+  const feeTotal = order.feeTotal != null && order.feeTotal > 0
+    ? order.feeTotal
+    : (feeCandidates.length > 0 ? Math.max(...feeCandidates) : 0);
   if (feeTotal > 0) {
     const dp = order.feePaid != null ? order.feePaid : feeTotal;
     const [row] = await db
@@ -1592,9 +1653,15 @@ async function saveUnitsToBatch(order: ParsedOrder) {
   for (const unit of order.units) {
     const tipe = (unit.tipe || "").trim();
     if (!tipe) continue;
-    const variant = matchVariant(variants, tipe, unit.color);
-    const color = unit.color ?? variant?.colorName ?? null;
-    const itemName = variant ? variant.fullName : color ? `${tipe} ${color}` : tipe;
+    const match = matchVariant(variants, tipe, unit.color);
+    const variant = match?.row ?? null;
+    const color = match?.colorKnown ? (variant?.colorName ?? null) : (unit.color ?? variant?.colorName ?? null);
+    // Warna belum pasti -> jangan pakai full_name master (nama warna bisa
+    // keliru), pakai label model saja supaya harga proyeksi tetap ketemu.
+    const modelLabel = variant ? `${variant.series} ${variant.variant} ${variant.storage}` : tipe;
+    const itemName = variant
+      ? (match?.colorKnown ? variant.fullName : modelLabel)
+      : color ? `${tipe} ${color}` : tipe;
     const amount =
       unit.priceRupiah
       ?? (unit.priceForeign != null ? Math.round(unit.priceForeign * rate) : null)
@@ -1620,7 +1687,7 @@ async function saveUnitsToBatch(order: ParsedOrder) {
         originalAmount: unit.priceForeign ?? null,
         imei: unit.imei,
         color,
-        series: tipe,
+        series: modelLabel,
         storeSource: order.source ?? null,
         country: order.country,
         note: noteParts.length > 0 ? noteParts.join(" | ") : null,

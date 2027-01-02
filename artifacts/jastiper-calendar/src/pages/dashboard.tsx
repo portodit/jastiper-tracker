@@ -326,6 +326,83 @@ function TargetPill({ month, viewMode, selectedDate }: { month: string, viewMode
 
 // ─── Chat Room Component ──────────────────────────────────────────────────
 
+/** Input edit data hasil parse AI. Module-level supaya tidak ke-remount (fokus aman). */
+function EditField({ label, value, onChange, placeholder, type = "text" }: {
+  label: string; value: any; onChange: (v: string) => void; placeholder?: string; type?: string;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider">{label}</label>
+      <input
+        type={type}
+        value={value ?? ""}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-black outline-none focus:border-primary focus:ring-2 focus:ring-primary/10"
+      />
+    </div>
+  );
+}
+
+/** Panel "Edit Data": user melengkapi hasil parse AI sebelum disimpan. */
+function OrderEditPanel({ order, onChange }: { order: any; onChange: (o: any) => void }) {
+  const set = (patch: any) => onChange({ ...order, ...patch });
+  const setUnit = (idx: number, patch: any) =>
+    set({ units: (order.units || []).map((u: any, i: number) => (i === idx ? { ...u, ...patch } : u)) });
+  const num = (v: string) => {
+    const n = Number(String(v).replace(/[^\d.-]/g, ""));
+    return Number.isFinite(n) && n !== 0 ? n : null;
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <EditField label="Jastiper" value={order.name} onChange={(v) => set({ name: v })} placeholder="Nama jastiper" />
+        <EditField label="Kota" value={order.city} onChange={(v) => set({ city: v })} placeholder="Contoh: Nantong" />
+        <EditField label="Negara" value={order.country} onChange={(v) => set({ country: v })} placeholder="Contoh: China" />
+        <EditField label="Metode" value={order.method} onChange={(v) => set({ method: v })} placeholder="Contoh: Online Store" />
+        <EditField label="Berangkat" value={order.departureDate} onChange={(v) => set({ departureDate: v })} placeholder="2027-01-26" />
+        <EditField label="Pulang" value={order.returnDate} onChange={(v) => set({ returnDate: v })} placeholder="2027-02-06" />
+        <EditField label="Sumber Pembelian" value={order.source} onChange={(v) => set({ source: v })} placeholder="Contoh: AIHUISHOU" />
+        <EditField label="Kuota (unit)" value={order.quota} onChange={(v) => set({ quota: num(v) })} placeholder="2" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <EditField label="Fee Jastip (Rp)" value={order.feeTotal} onChange={(v) => set({ feeTotal: num(v) })} placeholder="0" />
+        <EditField label="DP Fee (Rp)" value={order.feePaid} onChange={(v) => set({ feePaid: num(v) })} placeholder="0" />
+        <EditField label="Dus (Rp)" value={order.dusTotal} onChange={(v) => set({ dusTotal: num(v) })} placeholder="0" />
+        <EditField label="Ongkir Luar/unit" value={order.ongkirLuar} onChange={(v) => set({ ongkirLuar: num(v) })} placeholder="0" />
+        <EditField label="Ongkir Indo (Rp)" value={order.ongkirIndo} onChange={(v) => set({ ongkirIndo: num(v) })} placeholder="0" />
+        <EditField label="Pajak (Rp)" value={order.pajak} onChange={(v) => set({ pajak: num(v) })} placeholder="0" />
+        <EditField label={`Kurs 1 ${order.currency || "MYR"} = Rp`} value={order.exchangeRate} onChange={(v) => set({ exchangeRate: num(v) })} placeholder="0" />
+        <EditField label="Mata Uang" value={order.currency} onChange={(v) => set({ currency: v })} placeholder="MYR" />
+      </div>
+
+      {(order.units || []).length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Unit HP ({(order.units || []).length})</p>
+          {(order.units || []).map((u: any, i: number) => (
+            <div key={i} className="p-3 rounded-2xl border border-slate-200 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <EditField label={`Tipe #${i + 1}`} value={u.tipe} onChange={(v) => setUnit(i, { tipe: v })} placeholder="iPhone 13 256GB" />
+                <EditField label="Warna" value={u.color} onChange={(v) => setUnit(i, { color: v })} placeholder="Biru" />
+                <EditField label="Modal (Rp)" value={u.priceRupiah ?? u.totalModal} onChange={(v) => setUnit(i, { priceRupiah: num(v) })} placeholder="0" />
+                <EditField label="IMEI" value={u.imei} onChange={(v) => setUnit(i, { imei: v })} placeholder="menyusul" />
+              </div>
+              <EditField label="Pembawa" value={u.ownerName} onChange={(v) => setUnit(i, { ownerName: v })} placeholder="Nama teman jastiper" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <p className="text-[11px] font-bold text-slate-500">
+        Nama unit dicocokkan ke master seri iPhone (mis. "iPhone 13 Basic 256Gb Blue") supaya harga jual proyeksi
+        dan estimasi profit ikut benar.
+      </p>
+    </div>
+  );
+}
+
 interface Message {
 
   id: string;
@@ -367,6 +444,8 @@ function ChatRoom() {
   const [matchedBatch, setMatchedBatch] = useState<any>(null);
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+
+  const [isEditing, setIsEditing] = useState(false);
 
   const [selectedBatchId, setSelectedBatchId] = useState<string>("auto");
 
@@ -432,6 +511,7 @@ function ChatRoom() {
           setMatchedProfile(data.matchedProfile || null);
           setMatchedBatch(data.matchedBatch || null);
           if (data.ready) {
+            setIsEditing(false);
             setIsConfirmOpen(true);
           } else {
             const kurang = (data.missing || []).join(", ");
@@ -611,6 +691,10 @@ function ChatRoom() {
                 )}
               </div>
 
+              {isEditing ? (
+                <OrderEditPanel order={order} onChange={setOrder} />
+              ) : (
+                <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Jastiper</p><p className="font-black text-black">{order.name || "-"}</p></div>
                 <div className="p-3 rounded-2xl bg-slate-50 border"><p className="text-[10px] font-black text-slate-500 uppercase">Tujuan</p><p className="font-black text-black">{order.city || "-"}<span className="text-xs font-bold text-slate-500"> · {order.country || "-"}</span></p></div>
@@ -655,6 +739,8 @@ function ChatRoom() {
                   Data item HP belum ada di teks ini. Batch tetap dibuat, unit bisa menyusul lewat chat AI.
                 </div>
               )}
+                </>
+              )}
 
               <div className="sticky bottom-0 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-3 pb-1 bg-white border-t border-slate-100 space-y-3">
 
@@ -663,6 +749,10 @@ function ChatRoom() {
                     Data sudah terbaca, tapi menyimpan ke sistem hanya bisa dilakukan admin. Salin datanya ke admin.
                   </div>
                 )}
+
+                <Button variant="outline" className="w-full h-12 rounded-2xl font-black text-sm" onClick={() => setIsEditing(!isEditing)}>
+                  {isEditing ? "Selesai Edit" : "Edit Data"}
+                </Button>
 
                 <Button className="w-full h-14 rounded-2xl font-black text-base shadow-xl" disabled={saveOrder.isPending || isOfficer} onClick={handleSave}>
                   {saveOrder.isPending ? "Menyimpan..." : "Proses & Masukkan ke Sistem"}
