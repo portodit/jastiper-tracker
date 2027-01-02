@@ -4,6 +4,7 @@ import fapiaoRouter from "./fapiao";
 import jastipersRouter from "./jastipers";
 import aiRouter from "./ai";
 import aiOrderRouter from "./ai-order";
+import aiInsightRouter from "./ai-insight";
 import authRouter from "./auth";
 import targetsRouter from "./targets";
 import jastiperProfilesRouter from "./jastiper-profiles";
@@ -34,6 +35,7 @@ router.use(targetsRouter);
 router.use(jastipersRouter);
 router.use(aiRouter);
 router.use(aiOrderRouter);
+router.use(aiInsightRouter);
 router.use("/jastiper-profiles", jastiperProfilesRouter);
 router.use(batchDocumentsRouter); // mounted before batches so /batches/:id/documents matches first
 router.use("/batches", batchesRouter);

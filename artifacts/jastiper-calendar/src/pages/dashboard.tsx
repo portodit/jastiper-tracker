@@ -107,6 +107,7 @@ import {
   useParseAiOrder,
 
   useSaveAiOrder,
+  useAiInsight,
 
   useBatch,
 
@@ -457,6 +458,10 @@ function ChatRoom() {
 
   const saveOrder = useSaveAiOrder();
 
+  const insight = useAiInsight();
+
+  const [lastPeriod, setLastPeriod] = useState<{ year: number; month: number } | null>(null);
+
   const { data: batchesData } = useBatches();
 
   const { data: profilesData } = useProfiles();
@@ -497,7 +502,7 @@ function ChatRoom() {
 
     const current = text.trim();
 
-    if (!current || parseOrder.isPending) return;
+    if (!current || parseOrder.isPending || insight.isPending) return;
 
     setMessages(prev => [...prev, { id: Date.now().toString(), role: "user", content: current }]);
 
@@ -509,6 +514,27 @@ function ChatRoom() {
     const draft = isForm ? current : (paxDraft ? `${paxDraft}\n${current}` : current);
 
     setPaxDraft(draft);
+
+    // Pertanyaan ringkasan (total HP, rekap, berapa unit) dijawab endpoint insight,
+    // bukan parser order. Kalau tidak cocok, falls back ke parsing order seperti biasa.
+    insight.mutate(
+      { text: draft, defaultPeriod: lastPeriod },
+      {
+        onSuccess: (res: any) => {
+          if (res?.intent === "insight" && res.text) {
+            if (res.periodRef) setLastPeriod(res.periodRef);
+            pushBot(res.text, { label: "Buka tabel monitoring", href: "/" });
+            return;
+          }
+          runOrderParse(draft);
+        },
+        onError: () => runOrderParse(draft),
+      },
+    );
+
+  };
+
+  const runOrderParse = (draft: string) => {
 
     parseOrder.mutate(
       {

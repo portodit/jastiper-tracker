@@ -482,6 +482,9 @@ export const api = {
   saveAiOrder: (data: { order: any }) =>
     fetchApi("/ai/order/save", { method: "POST", body: JSON.stringify(data) }, true),
 
+  aiInsight: (data: { text: string; defaultPeriod?: { year: number; month: number } | null }) =>
+    fetchApi("/ai/insight", { method: "POST", body: JSON.stringify(data) }, true),
+
   // Targets
   getTarget: (month: string) => fetchApi(`/targets/${month}`),
   updateTarget: (month: string, data: { monthlyTarget?: number; weeklyTarget?: number }) =>
@@ -914,6 +917,21 @@ export function useSaveAiOrder() {
       queryClient.invalidateQueries({ queryKey: ["batches"] });
       queryClient.invalidateQueries({ queryKey: ["batch"] });
     },
+  });
+}
+
+export function useAiInsight() {
+  return useMutation({
+    mutationFn: (data: { text: string; defaultPeriod?: { year: number; month: number } | null }) =>
+      api.aiInsight(data) as Promise<{
+        intent: "insight" | "none";
+        period?: string;
+        text?: string;
+        stats?: any;
+        belumLengkap?: any[];
+        lengkapBelumSelesai?: any[];
+        belumBeliHp?: any[];
+      }>,
   });
 }
 
