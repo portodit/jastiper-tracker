@@ -333,8 +333,17 @@ router.get("/:id", async (req, res): Promise<void> => {
         ? Number(c.amount) * Number(c.quantity)
         : Number(c.amount);
     const totalModal = costs.reduce((s, c) => s + effectiveTotal(c), 0);
-    const totalPaidAmount = costs.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
-    const totalModalLunas = costs.filter(c => c.isPaid).reduce((s, c) => s + effectiveTotal(c), 0);
+    // "Sudah dibayar" = jumlah yang benar-benar sudah dibayar (termasuk DP),
+    // bukan nominal penuh item yang flag lunas. Item DP fee 8jt sudah dibayar
+    // 8jt walau belum lunas.
+    const effectivePaid = (c: typeof costs[number]) => {
+      const paid = (c.category === "unit" || c.category === "ongkir_cina")
+        ? Number(c.paidAmount || 0) * Number(c.quantity || 1)
+        : Number(c.paidAmount || 0);
+      return Math.min(paid, effectiveTotal(c));
+    };
+    const totalPaidAmount = costs.reduce((s, c) => s + effectivePaid(c), 0);
+    const totalModalLunas = totalPaidAmount;
 
     const totalOmzet = sales.reduce((sum, s) => sum + Number(s.sellingPrice || 0), 0);
 

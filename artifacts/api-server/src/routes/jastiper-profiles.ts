@@ -128,9 +128,17 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
           companionIds: batchCompanions.filter(bc => bc.batchId === b.id).map(bc => bc.companionId),
         });
         const totalModal = batchCosts.reduce((s, c) => s + effectiveTotal(c), 0);
-        const totalPaid = batchCosts.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
+        // Sudah dibayar = total yang benar-benar dibayar (DP ikut terhitung),
+        // bukan nominal penuh item yang flag lunas.
+        const effectivePaid = (c: any) => {
+          const paid = (c.category === "unit" || c.category === "ongkir_cina")
+            ? Number(c.paidAmount || 0) * Number(c.quantity || 1)
+            : Number(c.paidAmount || 0);
+          return Math.min(paid, effectiveTotal(c));
+        };
+        const totalPaid = batchCosts.reduce((s, c) => s + effectivePaid(c), 0);
         const totalKekurangan = Math.max(0, totalModal - totalPaid);
-        const totalModalLunas = batchCosts.filter(c => c.isPaid).reduce((s, c) => s + effectiveTotal(c), 0);
+        const totalModalLunas = totalPaid;
 
         // Omzet riil dari penjualan
         let totalOmzet = 0;

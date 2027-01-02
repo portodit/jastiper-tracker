@@ -244,6 +244,25 @@ function parseTrip(text: string): { departure: string | null; return: string | n
     }
   }
 
+  // Satu baris berisi dua tanggal: "Berangkat 9 Jan 2027 | Pulang 14 Jan 2027".
+  // Kata kunci sebelum tanggal menentukan mana yang berangkat dan mana yang pulang.
+  let departure: string | null = null;
+  let ret: string | null = null;
+  const dateRe = /(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s*(\d{4}))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = dateRe.exec(text)) !== null) {
+    const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
+    if (!month) continue;
+    const year = m[3] ? parseInt(m[3], 10) : null;
+    if (!year) continue;
+    const iso = `${year}-${month}-${m[1].padStart(2, "0")}`;
+    const word = lastTripWord(text.slice(0, m.index));
+    if (word === "berangkat" || word === "depart") departure = departure ?? iso;
+    else if (word) ret = ret ?? iso;
+    else departure = departure ?? iso;
+  }
+  if (departure || ret) return { departure, return: ret };
+
   const single = text.match(/(\d{1,2})\s+([A-Za-z]{3,9})\.?\s*(\d{4})/);
   if (single) {
     const month = MONTHS[single[2].slice(0, 3).toLowerCase()];
@@ -320,6 +339,11 @@ function stripParenthetical(value: string): string {
 const TRIP_WORDS = ["berangkat", "pulang", "balik", "kembali", "return", "depart"];
 
 function lastTripWord(before: string): string | null {
+  return lastTripWordAt(before)?.word ?? null;
+}
+
+/** Kata kunci trip terakhir + posisinya di teks (dipakai untuk tahu sisa teks setelahnya). */
+function lastTripWordAt(before: string): { word: string; at: number } | null {
   const lower = before.toLowerCase();
   let best: { word: string; at: number } | null = null;
   for (const word of TRIP_WORDS) {
@@ -327,7 +351,20 @@ function lastTripWord(before: string): string | null {
     if (at === -1) continue;
     if (!best || at > best.at) best = { word, at };
   }
-  return best ? best.word : null;
+  return best;
+}
+
+/**
+ * Kandidat nama orang: kalau namanya ada di daftar PAX atau pemilik batch,
+ * atau ditulis kapital penuh (mis. "ZUNIATI RISKA"). Kata umum seperti
+ * "bareng" atau "semua" tidak dianggap nama.
+ */
+function isPaxNameCandidate(candidate: string, paxNames: string[], ownerName: string | null): boolean {
+  const c = candidate.trim();
+  if (!c || c.length < 2) return false;
+  if (PAX_NOISE.test(c)) return false;
+  if (canonicalPaxName(c, paxNames, ownerName)) return true;
+  return /^[A-Z][A-Z .'&-]{2,}$/.test(c);
 }
 
 /** "9 Jan 2027" / "15 Januari 2027" -> "2027-01-09" */
@@ -361,7 +398,7 @@ function splitNameList(value: string): string[] {
     .split(/[,;]|\s&\s|\band\b/i)
     .map(s => s.replace(/\([^)]*\)/g, "").trim())
     .filter(s => s.length >= 2 && !PAX_NOISE.test(s))
-    .filter(s => !/\b(pax|orang|unit|asumsi|estimasi)\b/i.test(s));
+    .filter(s => !/\b(pax|orang|unit|asumsi|estimasi|bareng|bersama|semua|group|golang|dkk|dll|jadwal|tanggal)\b/i.test(s));
 }
 
 /**
@@ -370,6 +407,8 @@ function splitNameList(value: string): string[] {
  * Contoh yang harus kena:
  *   "Pulang: 14 Jan 2027 (Julea, Rusita, Amalia) & 15 Jan 2027 (Zuniati Riska)"
  *   "Pajak Orang 4 : - (ZUNIATI RISKA — pulang 15 Jan 2027)"
+ *   "Pulang Julea & Rusita 14 Jan 2027"          (nama ditulis sebelum tanggal)
+ *   "Julea: berangkat 9 Jan, pulang 14 Jan"      (nama + jadwal per baris)
  */
 export function parsePaxTrips(
   text: string,
@@ -405,8 +444,10 @@ export function parsePaxTrips(
       const openIdx = line.lastIndexOf("(", match.index);
       const enclosing = openIdx !== -1 && closeIdx !== -1 && !line.slice(openIdx, match.index).includes(")");
 
+      const prefix = line.slice(0, match.index);
       let names: string[] = [];
-      let keyword = lastTripWord(line.slice(0, match.index));
+      const keywordMatch = lastTripWordAt(prefix);
+      let keyword = keywordMatch?.word ?? null;
 
       if (enclosing) {
         const inner = line.slice(openIdx + 1, closeIdx);
@@ -419,6 +460,21 @@ export function parsePaxTrips(
         const after = line.slice(match.index + match[0].length);
         const group = after.match(/\(([^)]*)\)/);
         if (group && !/\d{1,2}\s+[A-Za-z]{3}/.test(group[1])) names = splitNameList(group[1]);
+      }
+
+      // Nama ditulis sebelum tanggal, mis. "Pulang Julea & Rusita 14 Jan 2027".
+      if (names.length === 0 && keywordMatch) {
+        const tail = prefix.slice(keywordMatch.at + keywordMatch.word.length);
+        names = splitNameList(tail).filter((n) => isPaxNameCandidate(n, paxNames, ownerName));
+      }
+      // Nama ditulis di awal baris, mis. "Julea: berangkat 9 Jan".
+      if (names.length === 0) {
+        const sep = Math.max(prefix.lastIndexOf(":"), prefix.lastIndexOf(";"), prefix.lastIndexOf("|"));
+        if (sep !== -1) {
+          const left = prefix.slice(0, sep);
+          const leftName = splitNameList(left.replace(/.*\b(berangkat|pulang|balik|kembali|return|depart)\b\s*/i, "")).pop();
+          if (leftName && isPaxNameCandidate(leftName, paxNames, ownerName)) names = [leftName];
+        }
       }
 
       if (!keyword) continue;
@@ -869,10 +925,6 @@ export function parseOrderText(text: string): ParsedOrder {
 
   // Jadwal per orang: tanggal pulang bisa beda-beda antar orang.
   order.paxTrips = parsePaxTrips(text, order.paxNames, order.name, guessYear(text, order));
-  // Berangkat bareng: orang yang tidak menyebut tanggal berangkat ikut tanggal batch.
-  for (const trip of order.paxTrips) {
-    if (!trip.departureDate && order.departureDate) trip.departureDate = order.departureDate;
-  }
   // Tanggal pulang batch = tanggal pulang paling akhir yang ada.
   const latest = order.paxTrips
     .map(t => t.returnDate)
@@ -880,6 +932,22 @@ export function parseOrderText(text: string): ParsedOrder {
     .sort()
     .pop();
   if (latest && (!order.returnDate || latest > order.returnDate)) order.returnDate = latest;
+  // Berangkat/pulang bareng: yang tidak disebut ikut tanggal batch.
+  for (const trip of order.paxTrips) {
+    if (!trip.departureDate && order.departureDate) trip.departureDate = order.departureDate;
+    if (!trip.returnDate && order.returnDate) trip.returnDate = order.returnDate;
+  }
+  // Orang yang jadwalnya tidak disebut sama sekali tetap ikut tanggal batch.
+  for (const p of order.paxNames) {
+    if (!p) continue;
+    const known = order.paxTrips.some(t => t.name.trim().toUpperCase() === p.trim().toUpperCase());
+    if (known) continue;
+    order.paxTrips.push({
+      name: p.trim(),
+      departureDate: order.departureDate ?? null,
+      returnDate: order.returnDate ?? null,
+    });
+  }
 
   return order;
 }
@@ -1559,7 +1627,12 @@ async function findOrCreateCompanion(profileId: number, name: string): Promise<n
 /**
  * Event "pulang_pax" untuk tiap orang yang punya tanggal pulang sendiri.
  * Orang tanpa companionId berarti jastiper pemilik batch.
+ *
+ * Tanggal berangkat per orang ikut disimpan (tidak selalu sama dengan
+ * tanggal batch) dan batas beli/kirim HP = tanggal tiba - HP_LEAD_DAYS.
  */
+const HP_LEAD_DAYS = 10;
+
 function buildPaxReturnEvents(
   order: ParsedOrder,
   profileName: string | null,
@@ -1576,9 +1649,13 @@ function buildPaxReturnEvents(
     const isOwner = name.toLowerCase() === (profileName || "").trim().toLowerCase();
     const companionId = isOwner ? null : lookup.get(name.toUpperCase()) ?? null;
     if (!isOwner && companionId == null) continue;
+    const arrival = new Date(trip.returnDate);
+    arrival.setDate(arrival.getDate() - HP_LEAD_DAYS);
     events.push({
       type: "pulang_pax",
       date: trip.returnDate,
+      departureDate: trip.departureDate ?? order.departureDate ?? null,
+      hpDeadline: arrival.toISOString().slice(0, 10),
       notes: "",
       companionId,
       travelerName: isOwner ? (profileName || name) : name,

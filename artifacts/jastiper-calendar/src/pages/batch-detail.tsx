@@ -364,7 +364,7 @@ export default function BatchDetail() {
   // Jadwal kepulangan per orang (tanggal + kota/rute bisa beda-beda)
   const [isPaxReturnOpen, setIsPaxReturnOpen] = useState(false);
   const [paxReturnEditingIdx, setPaxReturnEditingIdx] = useState<number | null>(null);
-  const [paxReturnForm, setPaxReturnForm] = useState({ companionId: "", date: "", notes: "", hpDeadline: "" });
+  const [paxReturnForm, setPaxReturnForm] = useState({ companionId: "", date: "", notes: "", hpDeadline: "", departureDate: "" });
 
   // Finish Batch Validation Errors
   const [finishErrorBiaya, setFinishErrorBiaya] = useState("");
@@ -1009,10 +1009,11 @@ export default function BatchDetail() {
         date: ev.date || "",
         notes: ev.notes || "",
         hpDeadline: ev.hpDeadline || "",
+        departureDate: ev.departureDate || "",
       });
     } else {
       setPaxReturnEditingIdx(null);
-      setPaxReturnForm({ companionId: JASTIPER_PAX_ID, date: batch?.returnDate || "", notes: "", hpDeadline: "" });
+      setPaxReturnForm({ companionId: JASTIPER_PAX_ID, date: batch?.returnDate || "", notes: "", hpDeadline: "", departureDate: batch?.departureDate || "" });
     }
     setIsPaxReturnOpen(true);
   };
@@ -1048,7 +1049,7 @@ export default function BatchDetail() {
     handleUpdateBatchField("optionalEvents", events);
     setIsPaxReturnOpen(false);
     setPaxReturnEditingIdx(null);
-    setPaxReturnForm({ companionId: "", date: "", notes: "" });
+    setPaxReturnForm({ companionId: "", date: "", notes: "", hpDeadline: "", departureDate: "" });
   };
 
   const togglePaxReturn = (index: number) => {
@@ -1368,9 +1369,9 @@ export default function BatchDetail() {
               <span className="text-sm font-bold text-foreground uppercase tracking-wide">Sisa / DP</span>
               <span className="text-base font-bold text-warning tabular">{formatCurrency(summary?.totalKekurangan || 0)}</span>
             </div>
-            {/* Sudah Lunas */}
+            {/* Sudah Dibayar */}
             <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-bold text-foreground uppercase tracking-wide">Sudah Lunas</span>
+              <span className="text-sm font-bold text-foreground uppercase tracking-wide">Sudah Dibayar</span>
               <span className="text-base font-bold text-success tabular">{formatCurrency(summary?.totalModalLunas || 0)}</span>
             </div>
             {/* Estimasi Profit */}
@@ -1649,14 +1650,19 @@ export default function BatchDetail() {
                     const parts = (ev.notes || "").split("→").map((s) => s.trim());
                     const fromCity = parts[0] || "";
                     const toCity = parts.length > 1 ? parts.slice(1).join("→") : "";
+                    // Tanggal berangkat orang ini: pakai tanggal yang tersimpan
+                    // di event, kalau tidak ada ikut tanggal berangkat batch.
+                    const departDate = ev.departureDate || batch?.departureDate || "";
                     const rows = [
                       {
                         key: "berangkat" as const,
                         label: "Berangkat",
-                        date: deadline ? format(deadline, "dd MMMM yyyy") : "",
+                        date: departDate ? format(new Date(departDate), "dd MMMM yyyy") : "",
                         place: fromCity || ev.notes || "",
                         done: !!ev.isDeparted,
-                        hint: "Sudah beli & kirim HP",
+                        hint: deadline
+                          ? `Sudah beli & kirim HP (batas kirim HP ${format(deadline, "dd MMMM yyyy")})`
+                          : "Sudah beli & kirim HP",
                       },
                       {
                         key: "pulang" as const,
@@ -2019,12 +2025,27 @@ export default function BatchDetail() {
                   <Input
                      type="date"
                      className="h-14 border-none bg-muted font-semibold rounded-2xl px-6 text-base shadow-inner"
+                     value={paxReturnForm.departureDate}
+                     onChange={(e) => setPaxReturnForm(f => ({ ...f, departureDate: e.target.value }))}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {paxReturnForm.departureDate
+                      ? "Tanggal berangkat orang ini."
+                      : "Kosongkan untuk ikut tanggal berangkat batch."}
+                  </p>
+               </div>
+
+               <div className="space-y-2">
+                  <Label className="font-semibold text-[13px] uppercase text-foreground tracking-wider">Batas Kirim HP</Label>
+                  <Input
+                     type="date"
+                     className="h-14 border-none bg-muted font-semibold rounded-2xl px-6 text-base shadow-inner"
                      value={paxReturnForm.hpDeadline}
                      onChange={(e) => setPaxReturnForm(f => ({ ...f, hpDeadline: e.target.value }))}
                   />
                   <p className="text-xs text-muted-foreground">
                     {paxReturnForm.hpDeadline
-                      ? "Tanggal berangkat manual yang kamu tentukan (batas beli & kirim HP)."
+                      ? "Batas beli & kirim HP yang kamu tentukan."
                       : hpDeadlineOf(paxReturnForm.date)
                         ? `Kosongkan untuk otomatis: ${format(hpDeadlineOf(paxReturnForm.date)!, "dd MMMM yyyy")} (${HP_LEAD_DAYS} hari sebelum tiba).`
                         : `Kosongkan untuk otomatis: ${HP_LEAD_DAYS} hari sebelum tanggal tiba.`}
