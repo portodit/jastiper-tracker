@@ -6,6 +6,7 @@ import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { ensureStore, type StoreType } from "../lib/master-stores";
 import { renumberBatchCodes } from "../lib/batch-codes";
 import { buildProjectedPriceResolver } from "../lib/projected-price";
+import { computeBatchPax } from "../lib/pax";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -148,7 +149,29 @@ router.get("/", async (req, res): Promise<void> => {
     const batchIds = batches.map(b => b.id);
     const unitCounts = batchIds.length > 0 ? await db.select({ batchId: costItemsTable.batchId, count: sql<number>`sum(quantity)` }).from(costItemsTable).where(and(inArray(costItemsTable.batchId, batchIds), eq(costItemsTable.category, 'unit'))).groupBy(costItemsTable.batchId) : [];
     const unitCountMap = new Map(unitCounts.map(u => [u.batchId, Number(u.count)]));
-    res.json({ batches: batches.map(b => ({ ...b, unitCount: unitCountMap.get(b.id) ?? 0 })) });
+
+    // Pax per batch (jumlah orang yang membawa unit) — dipakai dashboard
+    // untuk menghitung total pax pada bulan/minggu yang sedang dilihat.
+    const unitItems = batchIds.length > 0
+      ? await db.select({ batchId: costItemsTable.batchId, companionId: costItemsTable.companionId, quantity: costItemsTable.quantity })
+          .from(costItemsTable)
+          .where(and(inArray(costItemsTable.batchId, batchIds), eq(costItemsTable.category, 'unit')))
+      : [];
+    const companions = batchIds.length > 0
+      ? await db.select({ batchId: batchCompanionsTable.batchId, companionId: batchCompanionsTable.companionId })
+          .from(batchCompanionsTable)
+          .where(inArray(batchCompanionsTable.batchId, batchIds))
+      : [];
+    const paxMap = new Map<number, number>();
+    for (const b of batches) {
+      paxMap.set(b.id, computeBatchPax({
+        totalUnit: b.totalUnit,
+        unitItems: unitItems.filter(u => u.batchId === b.id),
+        companionIds: companions.filter(c => c.batchId === b.id).map(c => c.companionId),
+      }));
+    }
+
+    res.json({ batches: batches.map(b => ({ ...b, unitCount: unitCountMap.get(b.id) ?? 0, pax: paxMap.get(b.id) ?? 1 })) });
   } catch (err) { res.status(500).json({ error: "Failed to list batches" }); }
 });
 

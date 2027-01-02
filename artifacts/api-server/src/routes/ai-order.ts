@@ -49,6 +49,13 @@ export interface ParsedCarrier {
   unitCount: number | null;
 }
 
+/** Jadwal per orang: orang yang sama bisa punya tanggal pulang berbeda. */
+export interface PaxTrip {
+  name: string;
+  departureDate: string | null;
+  returnDate: string | null;
+}
+
 export interface ParsedOrder {
   intent: OrderIntent;
   name: string | null;
@@ -78,6 +85,7 @@ export interface ParsedOrder {
   batchRef: string | null;
   carriers: ParsedCarrier[];
   units: ParsedUnit[];
+  paxTrips: PaxTrip[];
 }
 
 function emptyOrder(): ParsedOrder {
@@ -110,6 +118,7 @@ function emptyOrder(): ParsedOrder {
     batchRef: null,
     carriers: [],
     units: [],
+    paxTrips: [],
   };
 }
 
@@ -303,6 +312,136 @@ function parsePaxNames(text: string): string[] {
 /** Buang keterangan dalam kurung ("Instagram", "default / bisa disesuaikan"). */
 function stripParenthetical(value: string): string {
   return value.replace(/\([^)]*\)/g, "").trim();
+}
+
+// ─── Jadwal per orang ────────────────────────────────────────────────────────
+
+/** Kata kunci yang menentukan arti tanggal (berangkat atau pulang). */
+const TRIP_WORDS = ["berangkat", "pulang", "balik", "kembali", "return", "depart"];
+
+function lastTripWord(before: string): string | null {
+  const lower = before.toLowerCase();
+  let best: { word: string; at: number } | null = null;
+  for (const word of TRIP_WORDS) {
+    const at = lower.lastIndexOf(word);
+    if (at === -1) continue;
+    if (!best || at > best.at) best = { word, at };
+  }
+  return best ? best.word : null;
+}
+
+/** "9 Jan 2027" / "15 Januari 2027" -> "2027-01-09" */
+function parseOneDate(text: string, fallbackYear: number | null): string | null {
+  const m = text.match(/(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s*(\d{4}))?/);
+  if (!m) return null;
+  const month = MONTHS[m[2].slice(0, 3).toLowerCase()];
+  if (!month) return null;
+  const year = m[3] ? parseInt(m[3], 10) : fallbackYear;
+  if (!year) return null;
+  return `${year}-${month}-${m[1].padStart(2, "0")}`;
+}
+
+/** "Julea" -> "JULEA PUTRI" (pakai nama PAX yang lengkap). */
+function canonicalPaxName(candidate: string, paxNames: string[], ownerName: string | null): string | null {
+  const c = candidate.trim().toUpperCase();
+  if (!c) return null;
+  if (ownerName && ownerName.trim().toUpperCase() === c) return ownerName;
+  for (const p of paxNames) {
+    const pu = p.trim().toUpperCase();
+    if (!pu) continue;
+    if (pu === c) return p;
+    if (pu.split(/\s+/)[0] === c.split(/\s+/)[0]) return p;
+    if (pu.startsWith(c + " ") || c.startsWith(pu + " ")) return p;
+  }
+  return null;
+}
+
+function splitNameList(value: string): string[] {
+  return value
+    .split(/[,;]|\s&\s|\band\b/i)
+    .map(s => s.replace(/\([^)]*\)/g, "").trim())
+    .filter(s => s.length >= 2 && !PAX_NOISE.test(s))
+    .filter(s => !/\b(pax|orang|unit|asumsi|estimasi)\b/i.test(s));
+}
+
+/**
+ * Tanggal pulang/berangkat per orang.
+ *
+ * Contoh yang harus kena:
+ *   "Pulang: 14 Jan 2027 (Julea, Rusita, Amalia) & 15 Jan 2027 (Zuniati Riska)"
+ *   "Pajak Orang 4 : - (ZUNIATI RISKA — pulang 15 Jan 2027)"
+ */
+export function parsePaxTrips(
+  text: string,
+  paxNames: string[],
+  ownerName: string | null,
+  fallbackYear: number | null,
+): PaxTrip[] {
+  const trips = new Map<string, PaxTrip>();
+  const extraNames: string[] = [];
+
+  const ensure = (name: string): PaxTrip => {
+    const key = name.trim().toUpperCase();
+    let trip = trips.get(key);
+    if (!trip) {
+      trip = { name: name.trim(), departureDate: null, returnDate: null };
+      trips.set(key, trip);
+    }
+    return trip;
+  };
+
+  for (const line of text.split(/\r?\n/)) {
+    const dateRe = /(\d{1,2})\s+([A-Za-z]{3,9})\.?(?:\s*(\d{4}))?/g;
+    let match: RegExpExecArray | null;
+    while ((match = dateRe.exec(line)) !== null) {
+      const month = MONTHS[match[2].slice(0, 3).toLowerCase()];
+      if (!month) continue;
+      const year = match[3] ? parseInt(match[3], 10) : fallbackYear;
+      if (!year) continue;
+      const iso = `${year}-${month}-${match[1].padStart(2, "0")}`;
+
+      // Kurung yang memuat tanggal ini (mis. "(ZUNIATI RISKA — pulang 15 Jan 2027)").
+      const closeIdx = line.indexOf(")", match.index);
+      const openIdx = line.lastIndexOf("(", match.index);
+      const enclosing = openIdx !== -1 && closeIdx !== -1 && !line.slice(openIdx, match.index).includes(")");
+
+      let names: string[] = [];
+      let keyword = lastTripWord(line.slice(0, match.index));
+
+      if (enclosing) {
+        const inner = line.slice(openIdx + 1, closeIdx);
+        const word = lastTripWord(inner);
+        if (word) keyword = word;
+        // Nama orang ada di depan kata "pulang"/"berangkat" di dalam kurung.
+        const namePart = inner.split(/[—–-]|berangkat|pulang|balik|kembali/i)[0];
+        names = splitNameList(namePart);
+      } else {
+        const after = line.slice(match.index + match[0].length);
+        const group = after.match(/\(([^)]*)\)/);
+        if (group && !/\d{1,2}\s+[A-Za-z]{3}/.test(group[1])) names = splitNameList(group[1]);
+      }
+
+      if (!keyword) continue;
+      if (names.length === 0) continue;
+
+      for (const raw of names) {
+        const canonical = canonicalPaxName(raw, paxNames, ownerName);
+        const name = canonical ?? raw.trim();
+        if (!canonical) extraNames.push(name);
+        const trip = ensure(name);
+        if (keyword === "berangkat" || keyword === "depart") trip.departureDate = trip.departureDate ?? iso;
+        else trip.returnDate = trip.returnDate ?? iso;
+      }
+    }
+  }
+
+  // Nama yang cuma muncul di jadwal (tidak ada di daftar PAX) tetap ikut.
+  for (const name of extraNames) {
+    if (!/^[A-Z][A-Z .'&-]{2,}$/.test(name)) continue;
+    if (!paxNames.some(p => p.trim().toUpperCase() === name.toUpperCase())) paxNames.push(name);
+  }
+
+  return [...trips.values()];
 }
 
 function normalizeCountry(value: string | null): string | null {
@@ -691,8 +830,13 @@ export function parseOrderText(text: string): ParsedOrder {
     order.ongkirIndo = parseOngkirIndoValue(ongkirIndo, order.quota).total;
   }
 
+  // Pajak: nilainya bisa "- (NAMA — pulang 14 Jan 2027)" -> belum ada nominal,
+  // jangan salah baca "14" sebagai Rp 14.
   const pajak = pick(map, "pajak orang 1", "pajak orang", "pajak");
-  if (pajak && !isPending(pajak)) order.pajak = parseRupiah(pajak);
+  if (pajak) {
+    const nominal = stripParenthetical(pajak).trim();
+    if (!isPending(nominal)) order.pajak = parseRupiah(nominal);
+  }
 
   const batchRef = pick(map, "batch", "batch code", "kode batch");
   if (batchRef && !isPending(batchRef)) order.batchRef = stripParenthetical(batchRef).trim() || null;
@@ -723,7 +867,30 @@ export function parseOrderText(text: string): ParsedOrder {
   // Fallback tanpa LLM: teks bebas -> "Budi mau ke China"
   freeTextFields(text, order);
 
+  // Jadwal per orang: tanggal pulang bisa beda-beda antar orang.
+  order.paxTrips = parsePaxTrips(text, order.paxNames, order.name, guessYear(text, order));
+  // Berangkat bareng: orang yang tidak menyebut tanggal berangkat ikut tanggal batch.
+  for (const trip of order.paxTrips) {
+    if (!trip.departureDate && order.departureDate) trip.departureDate = order.departureDate;
+  }
+  // Tanggal pulang batch = tanggal pulang paling akhir yang ada.
+  const latest = order.paxTrips
+    .map(t => t.returnDate)
+    .filter((d): d is string => !!d)
+    .sort()
+    .pop();
+  if (latest && (!order.returnDate || latest > order.returnDate)) order.returnDate = latest;
+
   return order;
+}
+
+/** Tahun default untuk tanggal yang tidak menyebut tahun (mis. "9 Jan"). */
+function guessYear(text: string, order: ParsedOrder): number | null {
+  const fromOrder = order.departureDate || order.returnDate;
+  if (fromOrder) return parseInt(fromOrder.slice(0, 4), 10);
+  const m = text.match(/\b(\d{1,2})\s+[A-Za-z]{3,9}\.?\s*(\d{4})/);
+  if (m) return parseInt(m[2], 10);
+  return new Date().getFullYear();
 }
 
 /**
@@ -1032,6 +1199,14 @@ function buildNotes(order: ParsedOrder, storeName: string | null): string {
       ? `PAX: ${order.paxNames.length} orang (${order.paxNames.join(", ")}).`
       : "PAX: belum ada data.",
   );
+  const jadwalPulang = (order.paxTrips ?? []).filter(t => t.returnDate);
+  if (jadwalPulang.length > 0) {
+    lines.push(
+      `Jadwal Pulang per orang: ${jadwalPulang
+        .map(t => `${t.name} ${t.returnDate}`)
+        .join(", ")}.`,
+    );
+  }
   lines.push(`Kuota Kapasitas: ${order.quota != null ? `${order.quota} unit` : "-"}`);
   if (order.exchangeRate != null) {
     lines.push(`Mata Uang/Kurs: ${order.currency || "MYR"} @ Rp ${order.exchangeRate.toLocaleString("id-ID")}`);
@@ -1239,27 +1414,54 @@ async function resolveStore(source: string | null, method: string | null, countr
 
 // ─── Profile, batch, companion ───────────────────────────────────────────────
 
+/**
+ * Dua nama dianggap orang yang sama kalau nama depan (token pertama) sama,
+ * atau salah satunya memuat yang lain ("JULEA PUTRI" ~ "JULEA").
+ * Nama belakang umum ("PUTRI", "SARI") tidak boleh dipakai sebagai bukti.
+ */
+function namesRelated(a: string | null, b: string | null): boolean {
+  const na = (a || "").trim().toLowerCase();
+  const nb = (b || "").trim().toLowerCase();
+  if (!na || !nb) return true;
+  if (na === nb) return true;
+  if (na.includes(nb) || nb.includes(na)) return true;
+  return na.split(/\s+/)[0] === nb.split(/\s+/)[0];
+}
+
 /** Cari jastiper yang sudah ada (cocok nama / WhatsApp), kalau tidak ada dibuat baru. */
 async function resolveProfile(order: ParsedOrder): Promise<{ profile: any; created: boolean }> {
   const name = (order.name || "").trim();
   if (name) {
-    if (order.whatsapp) {
+    // Nama dari form adalah identitas utama — cari ini lebih dulu.
+    let profile: any = null;
+    const byName = await db
+      .select()
+      .from(jastiperProfilesTable)
+      .where(ilike(jastiperProfilesTable.name, name))
+      .limit(1);
+    if (byName.length > 0) profile = byName[0];
+
+    // WA / Instagram hanya dipakai kalau profil yang cocok memang orang yang
+    // sama._handle Instagram sering milik orang lain (mis. akun operator),
+    // jadi tidak boleh dipakai memaksa batch pindah ke profil itu.
+    if (!profile && order.whatsapp) {
       const byWa = await db
         .select()
         .from(jastiperProfilesTable)
         .where(ilike(jastiperProfilesTable.whatsapp, order.whatsapp))
         .limit(1);
-      if (byWa.length > 0) return { profile: byWa[0], created: false };
+      if (byWa.length > 0 && namesRelated(byWa[0].name, name)) profile = byWa[0];
     }
-    const conditions = [ilike(jastiperProfilesTable.name, name)];
-    if (order.username) conditions.push(ilike(jastiperProfilesTable.instagram, order.username));
-    const existing = await db
-      .select()
-      .from(jastiperProfilesTable)
-      .where(or(...conditions))
-      .limit(1);
-    if (existing.length > 0) {
-      const profile = existing[0];
+    if (!profile && order.username) {
+      const byIg = await db
+        .select()
+        .from(jastiperProfilesTable)
+        .where(ilike(jastiperProfilesTable.instagram, order.username))
+        .limit(1);
+      if (byIg.length > 0 && namesRelated(byIg[0].name, name)) profile = byIg[0];
+    }
+
+    if (profile) {
       const patch: Record<string, any> = {};
       if (!profile.whatsapp && order.whatsapp) patch.whatsapp = order.whatsapp;
       if (!profile.instagram && order.username) patch.instagram = order.username;
@@ -1276,14 +1478,26 @@ async function resolveProfile(order: ParsedOrder): Promise<{ profile: any; creat
     }
   }
 
+  // Handle Instagram yang sudah dipakai profil lain tidak ditimpa supaya
+  // dua jastiper tidak memakai satu handle yang sama.
+  let instagram: string | null = order.username ?? null;
+  if (instagram) {
+    const taken = await db
+      .select()
+      .from(jastiperProfilesTable)
+      .where(ilike(jastiperProfilesTable.instagram, instagram))
+      .limit(1);
+    if (taken.length > 0) instagram = null;
+  }
+
   const [created] = await db
     .insert(jastiperProfilesTable)
     .values({
       jastiperCode: await nextJastiperCode(),
       name,
       whatsapp: order.whatsapp,
-      instagram: order.username,
-      threadsUsername: order.username,
+      instagram,
+      threadsUsername: instagram,
     })
     .returning();
   return { profile: created, created: true };
@@ -1342,6 +1556,39 @@ async function findOrCreateCompanion(profileId: number, name: string): Promise<n
 
 // ─── Simpan: batch baru ──────────────────────────────────────────────────────
 
+/**
+ * Event "pulang_pax" untuk tiap orang yang punya tanggal pulang sendiri.
+ * Orang tanpa companionId berarti jastiper pemilik batch.
+ */
+function buildPaxReturnEvents(
+  order: ParsedOrder,
+  profileName: string | null,
+  companionByName: Map<string, number>,
+): any[] {
+  const lookup = new Map<string, number>();
+  for (const [name, id] of companionByName) lookup.set(name.trim().toUpperCase(), id);
+
+  const events: any[] = [];
+  for (const trip of order.paxTrips ?? []) {
+    if (!trip.returnDate) continue;
+    const name = (trip.name || "").trim();
+    if (!name) continue;
+    const isOwner = name.toLowerCase() === (profileName || "").trim().toLowerCase();
+    const companionId = isOwner ? null : lookup.get(name.toUpperCase()) ?? null;
+    if (!isOwner && companionId == null) continue;
+    events.push({
+      type: "pulang_pax",
+      date: trip.returnDate,
+      notes: "",
+      companionId,
+      travelerName: isOwner ? (profileName || name) : name,
+      isCompleted: false,
+      isDeparted: false,
+    });
+  }
+  return events;
+}
+
 export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
   if (!order.name) throw new Error("Nama jastiper belum ada");
   if (!order.departureDate || !order.returnDate) throw new Error("Tanggal trip belum lengkap");
@@ -1363,6 +1610,9 @@ export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
   const storeType = order.method === "Online Store" ? "Online" : "Offline";
   const storeName = store ? `${store.name} (${storeType})` : null;
 
+  // Jadwal kepulangan per orang (tanggal pulang bisa beda-beda).
+  const paxEvents = buildPaxReturnEvents(order, profile.name, companionByName);
+
   const [batch] = await db
     .insert(jastiperBatchesTable)
     .values({
@@ -1383,6 +1633,7 @@ export async function saveNewBatchOrder(order: ParsedOrder, req: any) {
       optionalEvents: [
         { type: "berangkat", date: order.departureDate, isCompleted: false },
         { type: "kepulangan", date: order.returnDate, isCompleted: false },
+        ...paxEvents,
       ],
     })
     .returning();

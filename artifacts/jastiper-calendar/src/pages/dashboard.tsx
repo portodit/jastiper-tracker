@@ -12,6 +12,8 @@ import {
 
   Users,
 
+  UserCheck,
+
   Package,
 
   TrendingUp,
@@ -144,21 +146,17 @@ function TargetPill({ month, viewMode, selectedDate }: { month: string, viewMode
 
   const [weekly, setWeekly] = useState("");
 
-
-
-  const now = new Date();
-
-  
-
   const batchesToCount = (batchesData?.batches || []).filter(b => {
 
     const compareDate = new Date(b.returnDate);
 
     if (viewMode === "weekly") {
 
-       const wStart = startOfWeek(now, { weekStartsOn: 1 });
+       // Minggu yang sedang dilihat (bukan minggu hari ini) supaya kuota
+       // ikut navigasi kalender.
+       const wStart = startOfWeek(selectedDate, { weekStartsOn: 1 });
 
-       const wEnd = endOfWeek(now, { weekStartsOn: 1 });
+       const wEnd = endOfWeek(selectedDate, { weekStartsOn: 1 });
 
        return compareDate >= wStart && compareDate <= wEnd;
 
@@ -1106,6 +1104,26 @@ export default function Dashboard() {
 
   const weekEnd = endOfWeek(currentDate, { weekStartsOn: 1 });
 
+  // Batch yang "milik" periode yang sedang dilihat (pulang di bulan/minggu ini).
+  // Satu aturan dipakai juga oleh kartu statistik & pill kuota supaya angkanya
+  // konsisten: saat user pilih bulan lain, semua kartu ikut bulan itu.
+  const periodBatches = useMemo(() => batches.filter((b: any) => {
+    const compareDate = new Date(b.returnDate);
+    return viewMode === "weekly"
+      ? (compareDate >= weekStart && compareDate <= weekEnd)
+      : isSameMonth(compareDate, currentDate);
+  }), [batches, viewMode, currentDate, weekStart, weekEnd]);
+
+  const periodMitraCount = useMemo(
+    () => new Set(periodBatches.map((b: any) => b.profileId)).size,
+    [periodBatches]
+  );
+
+  const periodPaxCount = useMemo(
+    () => periodBatches.reduce((sum: number, b: any) => sum + Number(b.pax || 0), 0),
+    [periodBatches]
+  );
+
 
 
   const maskName = (name: string) => {
@@ -1140,7 +1158,7 @@ export default function Dashboard() {
 
 
 
-  const activeBatchesCount = batches.filter(b => {
+  const activeBatchesCount = periodBatches.filter(b => {
 
     const now = new Date();
 
@@ -1428,17 +1446,19 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
 
-        <div className="xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="xl:col-span-8 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
 
           {[
 
             { label: "Aktif", value: activeBatchesCount, icon: Plane, color: "text-blue-600", bg: "bg-blue-50" },
 
-            { label: "Dikirim", value: batches.filter(b => b.status === "kirim").length, icon: Truck, color: "text-orange-600", bg: "bg-orange-50" },
+            { label: "Dikirim", value: periodBatches.filter((b: any) => b.status === "kirim").length, icon: Truck, color: "text-orange-600", bg: "bg-orange-50" },
 
-            { label: "Selesai", value: batches.filter(b => b.status === "selesai" && isSameMonth(new Date(b.returnDate), new Date())).length, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50" },
+            { label: "Selesai", value: periodBatches.filter((b: any) => b.status === "selesai").length, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-50" },
 
-            { label: "Mitra", value: profiles.length, icon: Users, color: "text-primary", bg: "bg-primary/5" },
+            { label: "Mitra", value: periodMitraCount, icon: Users, color: "text-primary", bg: "bg-primary/5" },
+
+            { label: "Pax", value: periodPaxCount, icon: UserCheck, color: "text-violet-600", bg: "bg-violet-50" },
 
           ].map((stat, i) => (
 

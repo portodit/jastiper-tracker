@@ -4,6 +4,7 @@ import { eq, desc, and, inArray } from "drizzle-orm";
 import { requireAuth } from "../middleware/auth";
 import { isOfficer, stripMoney } from "../middleware/officer-scope";
 import { buildProjectedPriceResolver } from "../lib/projected-price";
+import { computeBatchPax } from "../lib/pax";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -120,20 +121,12 @@ router.get("/summary", requireAuth, async (req, res): Promise<void> => {
         const totalUnits = batchUnitItems.reduce((s, c) => s + Number(c.quantity || 1), 0);
         // Pax = jumlah orang yang membawa unit di batch ini.
         // Sumber: pemilik unit (jastiper bila companion_id kosong, selain itu
-        // owning companion) + companion yang ikut batch.
-        const paxOwners = new Set<number>();
-        for (const unitItem of batchUnitItems) {
-          paxOwners.add(Number(unitItem.companionId ?? 0));
-        }
-        for (const bc of batchCompanions) {
-          if (bc.batchId === b.id) paxOwners.add(Number(bc.companionId));
-        }
-        // Kapasitas bawa: biasanya 1 pax membawa 2 unit. Kvota batch ikut
-        // dipakai supaya batch yang unitnya belum ada (mis. masih DP fee)
-        // tetap punya angka pax yang wajar — termasuk unit yang belum ada datanya.
-        const unitCapacity = Math.max(Number(b.totalUnit || 0), totalUnits);
-        const paxByCapacity = unitCapacity > 0 ? Math.ceil(unitCapacity / 2) : 0;
-        const pax = Math.max(1, paxOwners.size, paxByCapacity);
+        // owning companion) + companion yang ikut batch + kapasitas bawa.
+        const pax = computeBatchPax({
+          totalUnit: b.totalUnit,
+          unitItems: batchUnitItems,
+          companionIds: batchCompanions.filter(bc => bc.batchId === b.id).map(bc => bc.companionId),
+        });
         const totalModal = batchCosts.reduce((s, c) => s + effectiveTotal(c), 0);
         const totalPaid = batchCosts.reduce((s, c) => s + Number(c.paidAmount || 0), 0);
         const totalKekurangan = Math.max(0, totalModal - totalPaid);
