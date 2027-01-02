@@ -78,7 +78,10 @@ router.post("/ai/insight", requireAuth, async (req, res): Promise<void> => {
   const text = parsed.data.text;
   // Kalimat yang jelas-jelas buat order / tambah unit bukan pertanyaan ringkasan.
   const isOrderCommand = /form\s*order|pembawa\s*\d\s*:|buat\s+batch|tambah\s+unit|input\s+order|daftar\s+unit|\b(dibawa|bawa)\b/i.test(text);
-  if (isOrderCommand || !QUERY_RE.test(text) || !SUBJECT_RE.test(text)) {
+  // Pertanyaan susulan seperti "yang belum lengkap saja?" tidak menyebut HP/batch,
+  // tapi sudah jelas(Status unit / kelengkapan).
+  const talksAboutStatus = /lengkap|selesai|sudah\s+beli|belum\s+beli/i.test(text);
+  if (isOrderCommand || !QUERY_RE.test(text) || (!SUBJECT_RE.test(text) && !talksAboutStatus)) {
     res.json({ intent: "none" });
     return;
   }
