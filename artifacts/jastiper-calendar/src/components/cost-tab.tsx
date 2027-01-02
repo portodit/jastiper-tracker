@@ -1068,12 +1068,23 @@ export function CostTab({ batchId, batchData, createCost, updateCost, deleteCost
         : undefined,
     };
 
+    // Fee jastip hanya boleh SATU item per batch: fee dibagi rata ke semua unit,
+    // jadi item kedua bikin alokasi modal per unit salah. Kalau batch ini sudah
+    // punya fee, simpan ke item itu (bukan bikin baru) dan pertahankan unitIds-nya.
+    const existingFee = selectedCategory === "fee_jastip" && !editingLainnyaId
+      ? costs.find((c: CostItem) => c.category === "fee_jastip")
+      : undefined;
+    const targetId = editingLainnyaId ?? existingFee?.id;
+    if (existingFee && (!payload.unitIds || payload.unitIds.length === 0) && existingFee.unitIds?.length) {
+      payload.unitIds = existingFee.unitIds;
+    }
+
     try {
-      if (editingLainnyaId) {
-        const updated = await updateCost.mutateAsync({ id: editingLainnyaId, data: payload });
+      if (targetId) {
+        const updated = await updateCost.mutateAsync({ id: targetId, data: payload });
         queryClient.setQueryData(["batch", batchId], (old: any) => {
           if (!old) return old;
-          return { ...old, costs: old.costs.map((c: any) => c.id === editingLainnyaId ? { ...c, ...updated.cost } : c) };
+          return { ...old, costs: old.costs.map((c: any) => c.id === targetId ? { ...c, ...updated.cost } : c) };
         });
         queryClient.invalidateQueries({ queryKey: ["batch", batchId] });
         toast({ title: "Biaya lain diperbarui!" });
