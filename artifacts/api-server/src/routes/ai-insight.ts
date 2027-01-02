@@ -31,7 +31,7 @@ const MONTH_NAMES = [
   "Juli", "Agustus", "September", "Oktober", "November", "Desember",
 ];
 
-const QUERY_RE = /(total|rekap|ringkasan|summary|jumlah|berapa|statistik|laporan)/i;
+const QUERY_RE = /(total|rekap|ringkasan|summary|jumlah|berapa|statistik|laporan|lengkap|selesai)/i;
 const SUBJECT_RE = /(hp|unit|batch|mitra|jastiper|pax|beli|terbeli|sudah|unitnya)/i;
 
 function detectPeriod(text: string, fallback?: { year: number, month: number }) {
@@ -77,7 +77,7 @@ router.post("/ai/insight", requireAuth, async (req, res): Promise<void> => {
 
   const text = parsed.data.text;
   // Kalimat yang jelas-jelas buat order / tambah unit bukan pertanyaan ringkasan.
-  const isOrderCommand = /form\s*order|pembawa\s*\d\s*:|buat\s+batch|tambah\s+unit|input\s+order|daftar\s+unit/i.test(text);
+  const isOrderCommand = /form\s*order|pembawa\s*\d\s*:|buat\s+batch|tambah\s+unit|input\s+order|daftar\s+unit|\b(dibawa|bawa)\b/i.test(text);
   if (isOrderCommand || !QUERY_RE.test(text) || !SUBJECT_RE.test(text)) {
     res.json({ intent: "none" });
     return;

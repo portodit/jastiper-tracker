@@ -518,7 +518,7 @@ function ChatRoom() {
     // Pertanyaan ringkasan (total HP, rekap, berapa unit) dijawab endpoint insight,
     // bukan parser order. Kalau tidak cocok, falls back ke parsing order seperti biasa.
     insight.mutate(
-      { text: draft, defaultPeriod: lastPeriod },
+      { text: current, defaultPeriod: lastPeriod },
       {
         onSuccess: (res: any) => {
           if (res?.intent === "insight" && res.text) {
