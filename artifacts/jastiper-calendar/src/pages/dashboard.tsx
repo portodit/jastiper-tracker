@@ -64,6 +64,10 @@ import {
 
   ChevronDown,
 
+  Search,
+
+  Filter,
+
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -1063,6 +1067,8 @@ export default function Dashboard() {
   const [sortConfig, setSortConfig] = useState<{ key: string, direction: "asc" | "desc" } | null>({ key: "default", direction: "asc" });
 
   const [countryFilter, setCountryFilter] = useState<string>("all");
+  const [unitStatusFilter, setUnitStatusFilter] = useState<"all" | "lengkap" | "belum">("all");
+  const [searchTerm, setSearchTerm] = useState<string>("");
   const [activityFilter, setActivityFilter] = useState<"all" | "berangkat" | "pulang" | "pulang_pax" | "beli_hp_pax" | "pembelian_unit" | "transfer_uang" | "pelunasan_biaya">("all");
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -1378,6 +1384,28 @@ export default function Dashboard() {
 
     if (countryFilter !== "all") result = result.filter(i => i.country === countryFilter);
 
+    if (unitStatusFilter !== "all") {
+      result = result.filter(i => {
+        const lengkap = i.totalUnits >= ((i.batch as any).totalUnit || 0);
+        return unitStatusFilter === "lengkap" ? lengkap : !lengkap;
+      });
+    }
+
+    const q = searchTerm.trim().toLowerCase();
+    if (q) {
+      result = result.filter(i => {
+        const targets = [
+          i.profile?.name,
+          i.batch?.batchCode,
+          i.batch?.batchName,
+          i.batch?.city,
+          i.batch?.country,
+          i.batch?.storeName,
+        ];
+        return targets.some(t => String(t || "").toLowerCase().includes(q));
+      });
+    }
+
     if (sortConfig) {
 
       result = [...result].sort((a, b) => {
@@ -1599,22 +1627,38 @@ export default function Dashboard() {
 
           <div className="flex flex-wrap items-center gap-3">
 
-            <button onClick={handleShowCompletedClick} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", showCompleted === "completed" && "bg-emerald-600 text-white border-emerald-500 shadow-emerald-200", showCompleted === "all" && "bg-violet-600 text-white border-violet-500 shadow-violet-200")}>{showCompleted === "ongoing" ? "Tampil: AKTIF" : showCompleted === "completed" ? "Tampil: SELESAI" : "Tampil: SEMUA"}</button>
-            <button onClick={() => setIsSensorMode(!isSensorMode)} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-6 font-bold uppercase text-xs tracking-widest transition-all shadow-md bg-white border-slate-300 text-slate-900", isSensorMode && "bg-red-600 text-white border-red-500 shadow-red-200")}>{isSensorMode ? "Sensor: AKTIF" : "Sensor: NON-AKTIF"}</button>
+            <button onClick={handleShowCompletedClick} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-4 font-bold uppercase text-[11px] tracking-wider transition-all shadow-md bg-white border-slate-300 text-slate-900", showCompleted === "completed" && "bg-emerald-600 text-white border-emerald-500 shadow-emerald-200", showCompleted === "all" && "bg-violet-600 text-white border-violet-500 shadow-violet-200")}>{showCompleted === "ongoing" ? "Tampil: AKTIF" : showCompleted === "completed" ? "Tampil: SELESAI" : "Tampil: SEMUA"}</button>
+            <button onClick={() => setIsSensorMode(!isSensorMode)} className={cn("inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] active:shadow-none min-h-8 rounded-full px-4 font-bold uppercase text-[11px] tracking-wider transition-all shadow-md bg-white border-slate-300 text-slate-900", isSensorMode && "bg-red-600 text-white border-red-500 shadow-red-200")}>{isSensorMode ? "Sensor: AKTIF" : "Sensor: NON-AKTIF"}</button>
 
-            <div className="flex items-center gap-2 relative z-10">
 
-              <span className="text-xs font-black uppercase text-slate-800">Filter:</span>
+            <div className="relative z-10">
 
-              <Select value={countryFilter} onValueChange={setCountryFilter}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-2 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[140px] h-10 rounded-xl bg-white border-slate-200 font-bold text-sm uppercase text-slate-900"><SelectValue placeholder="Semua Negara" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="all" className="font-bold text-[10px] uppercase">Semua Negara</SelectItem><SelectItem value="China" className="font-bold text-[10px] uppercase">China</SelectItem><SelectItem value="Jepang" className="font-bold text-[10px] uppercase">Jepang</SelectItem><SelectItem value="Malaysia" className="font-bold text-[10px] uppercase">Malaysia</SelectItem></SelectContent></Select>
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+
+              <input
+                value={searchTerm}
+                onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+                placeholder="Cari nama / kode batch / kota..."
+                className="h-9 w-[200px] rounded-xl bg-white border border-slate-200 pl-9 pr-3 text-xs font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-medium focus:outline-none focus:ring-1 focus:ring-primary/30"
+              />
 
             </div>
 
             <div className="flex items-center gap-2 relative z-10">
 
-              <span className="text-xs font-black uppercase text-slate-800">Tampil:</span>
+              <span className="text-[10px] font-black uppercase text-slate-500">Filter:</span>
 
-              <Select value={String(itemsPerPage)} onValueChange={(val) => { setItemsPerPage(Number(val)); setCurrentPage(1); }}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-2 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[80px] h-10 rounded-xl bg-white border-slate-200 font-bold text-sm uppercase text-slate-900"><SelectValue placeholder="10" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="5" className="font-bold text-[10px] uppercase">5</SelectItem><SelectItem value="10" className="font-bold text-[10px] uppercase">10</SelectItem><SelectItem value="25" className="font-bold text-[10px] uppercase">25</SelectItem><SelectItem value="50" className="font-bold text-[10px] uppercase">50</SelectItem><SelectItem value="100" className="font-bold text-[10px] uppercase">100</SelectItem></SelectContent></Select>
+              <Select value={countryFilter} onValueChange={(v) => { setCountryFilter(v); setCurrentPage(1); }}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-1.5 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[130px] h-9 rounded-xl bg-white border-slate-200 font-bold text-xs uppercase text-slate-900"><SelectValue placeholder="Semua Negara" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="all" className="font-bold text-[10px] uppercase">Semua Negara</SelectItem><SelectItem value="China" className="font-bold text-[10px] uppercase">China</SelectItem><SelectItem value="Jepang" className="font-bold text-[10px] uppercase">Jepang</SelectItem><SelectItem value="Malaysia" className="font-bold text-[10px] uppercase">Malaysia</SelectItem></SelectContent></Select>
+
+              <Select value={unitStatusFilter} onValueChange={(v) => { setUnitStatusFilter(v as any); setCurrentPage(1); }}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-1.5 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[150px] h-9 rounded-xl bg-white border-slate-200 font-bold text-xs uppercase text-slate-900"><SelectValue placeholder="Semua Unit" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="all" className="font-bold text-[10px] uppercase">Semua Unit</SelectItem><SelectItem value="belum" className="font-bold text-[10px] uppercase">Unit Belum Lengkap</SelectItem><SelectItem value="lengkap" className="font-bold text-[10px] uppercase">Unit Lengkap</SelectItem></SelectContent></Select>
+
+            </div>
+
+            <div className="flex items-center gap-2 relative z-10">
+
+              <span className="text-[10px] font-black uppercase text-slate-500">Tampil:</span>
+
+              <Select value={String(itemsPerPage)} onValueChange={(val) => { setItemsPerPage(Number(val)); setCurrentPage(1); }}><SelectTrigger className="flex items-center justify-between whitespace-nowrap border px-3 py-1.5 shadow-sm ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 w-[72px] h-9 rounded-xl bg-white border-slate-200 font-bold text-xs uppercase text-slate-900"><SelectValue placeholder="10" /></SelectTrigger><SelectContent className="rounded-xl border-none shadow-2xl"><SelectItem value="5" className="font-bold text-[10px] uppercase">5</SelectItem><SelectItem value="10" className="font-bold text-[10px] uppercase">10</SelectItem><SelectItem value="25" className="font-bold text-[10px] uppercase">25</SelectItem><SelectItem value="50" className="font-bold text-[10px] uppercase">50</SelectItem><SelectItem value="100" className="font-bold text-[10px] uppercase">100</SelectItem></SelectContent></Select>
 
             </div>
 
@@ -1628,14 +1672,14 @@ export default function Dashboard() {
                 <table className="w-full text-left border-separate border-spacing-0">
                    <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
-                         <th className="px-8 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Jastiper</th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Batch / Trip</th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Negara & Kota</th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200 cursor-pointer hover:text-blue-600 transition-colors" onClick={() => toggleSort("optionalEvents")}><div className="flex items-center justify-center gap-2">Tgl Pulang <ArrowUpDown className="w-4 h-4" /></div></th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200">Unit</th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-right cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("daysUntilIndo")}><div className="flex items-center justify-end gap-2">Sampai Indo <ArrowUpDown className="w-4 h-4" /></div></th>
-                         <th className="px-6 py-6 text-base font-black text-black uppercase tracking-wider text-center cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("status")}><div className="flex items-center justify-center gap-2">Status Unit <ArrowUpDown className="w-4 h-4" /></div></th>
-                         <th className="px-8 py-6 text-base font-black text-black uppercase tracking-wider text-right border-b border-slate-200">Aksi</th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Jastiper</th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Batch / Trip</th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider border-b border-r border-slate-200">Negara & Kota</th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200 cursor-pointer hover:text-blue-600 transition-colors" onClick={() => toggleSort("optionalEvents")}><div className="flex items-center justify-center gap-2">Tgl Pulang <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider text-center border-b border-r border-slate-200">Unit</th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider text-right cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("daysUntilIndo")}><div className="flex items-center justify-end gap-2">Sampai Indo <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider text-center cursor-pointer hover:text-blue-600 transition-colors border-b border-r border-slate-200" onClick={() => toggleSort("status")}><div className="flex items-center justify-center gap-2">Status Unit <ArrowUpDown className="w-4 h-4" /></div></th>
+                         <th className="px-4 py-3 text-xs font-black text-black uppercase tracking-wider text-right border-b border-slate-200">Aksi</th>
                       </tr>
                    </thead>
                    <tbody className="divide-y divide-slate-100">
@@ -1649,26 +1693,26 @@ export default function Dashboard() {
 
                         return (
                           <tr key={i} className="hover:bg-blue-50 transition-colors cursor-pointer group" onClick={() => window.location.href = `/batch/${batchSeq(item.batch.batchCode)}`}>
-                             <td className="px-8 py-6 border-b border-r border-slate-100"><div className="flex items-center gap-4"><div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-black font-black text-base">{item.profile.name.substring(0,2).toUpperCase()}</div><div><span className="font-bold text-lg text-black">{maskName(item.profile.name)}</span></div></div></td>
-                             <td className="px-6 py-6 border-b border-r border-slate-100"><span className="rounded-full px-5 py-2 text-base font-bold uppercase tracking-wider bg-muted text-muted-foreground">{item.batch.batchCode}</span></td>
-                             <td className="px-6 py-6 border-b border-r border-slate-100"><div className="flex items-center gap-3"><CountryFlag country={item.country} className="w-8 h-5" /><span className="text-base font-semibold text-black uppercase tracking-tight">{itemDisplayLocation}</span></div></td>
-                             <td className="px-6 py-6 text-center border-b border-r border-slate-100">
+                             <td className="px-4 py-3 border-b border-r border-slate-100"><div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-black font-black text-xs">{item.profile.name.substring(0,2).toUpperCase()}</div><div><span className="font-bold text-sm text-black">{maskName(item.profile.name)}</span></div></div></td>
+                             <td className="px-4 py-3 border-b border-r border-slate-100"><span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-muted text-muted-foreground">{item.batch.batchCode}</span></td>
+                             <td className="px-4 py-3 border-b border-r border-slate-100"><div className="flex items-center gap-3"><CountryFlag country={item.country} className="w-6 h-4" /><span className="text-xs font-semibold text-black uppercase tracking-tight">{itemDisplayLocation}</span></div></td>
+                             <td className="px-4 py-3 text-center border-b border-r border-slate-100">
                                 <div className="flex flex-col items-center gap-0.5">
-                                  <span className="font-bold text-lg text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span>
+                                  <span className="font-bold text-sm text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span>
                                   <span className="text-[10px] font-semibold uppercase text-slate-500">Tgl Pulang</span>
                                 </div>
                              </td>
-                             <td className="px-6 py-6 text-center border-b border-r border-slate-100"><Badge className="bg-slate-100 text-black border-none font-semibold text-sm px-3 py-1">{item.totalUnits} / {(item.batch as any).totalUnit || 0} UNIT</Badge></td>
-                             <td className="px-6 py-6 text-right border-b border-r border-slate-100"><div className="flex flex-col items-end gap-1"><span className="font-black text-lg text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span><Badge className={cn("font-semibold text-[11px] uppercase border-none px-3 py-1", item.daysUntilIndo <= 2 ? "bg-orange-500 text-white shadow-sm" : "bg-slate-100 text-slate-600 border border-slate-200")}>{item.daysUntilIndo} HARI LAGI</Badge></div></td>
-                             <td className="px-6 py-6 text-center border-b border-r border-slate-100">{item.totalUnits >= ((item.batch as any).totalUnit || 0) ? (<Badge className="bg-emerald-100 text-emerald-700 border-none font-semibold text-sm px-3 py-1 uppercase tracking-tight">LENGKAP</Badge>) : (<Badge className="bg-red-50 text-red-600 border border-red-100 font-semibold text-sm px-3 py-1 uppercase tracking-tight">BELUM LENGKAP</Badge>)}</td>
-                             <td className="px-8 py-6 text-right border-b border-slate-100" onClick={(e) => e.stopPropagation()}><Link className="inline-flex" href={`/batch/${batchSeq(item.batch.batchCode)}`}><Button variant="ghost" size="icon" className="rounded-xl h-10 w-10 text-slate-300 hover:text-blue-500 transition-all"><ExternalLink className="w-5 h-5" /></Button></Link></td>
+                             <td className="px-4 py-3 text-center border-b border-r border-slate-100"><Badge className="bg-slate-100 text-black border-none font-semibold text-[11px] px-2 py-0.5">{item.totalUnits} / {(item.batch as any).totalUnit || 0} UNIT</Badge></td>
+                             <td className="px-4 py-3 text-right border-b border-r border-slate-100"><div className="flex flex-col items-end gap-1"><span className="font-black text-sm text-slate-900 uppercase tracking-tighter leading-none">{format(new Date(item.batch.returnDate), "dd MMM yyyy")}</span><Badge className={cn("font-semibold text-[10px] uppercase border-none px-2 py-0.5", item.daysUntilIndo <= 2 ? "bg-orange-500 text-white shadow-sm" : "bg-slate-100 text-slate-600 border border-slate-200")}>{item.daysUntilIndo} HARI LAGI</Badge></div></td>
+                             <td className="px-4 py-3 text-center border-b border-r border-slate-100">{item.totalUnits >= ((item.batch as any).totalUnit || 0) ? (<Badge className="bg-emerald-100 text-emerald-700 border-none font-semibold text-[11px] px-2 py-0.5 uppercase tracking-tight">LENGKAP</Badge>) : (<Badge className="bg-red-50 text-red-600 border border-red-100 font-semibold text-[11px] px-2 py-0.5 uppercase tracking-tight">BELUM LENGKAP</Badge>)}</td>
+                             <td className="px-4 py-3 text-right border-b border-slate-100" onClick={(e) => e.stopPropagation()}><Link className="inline-flex" href={`/batch/${batchSeq(item.batch.batchCode)}`}><Button variant="ghost" size="icon" className="rounded-lg h-8 w-8 text-slate-300 hover:text-blue-500 transition-all"><ExternalLink className="w-4 h-4" /></Button></Link></td>
                           </tr>
                         );
                       })}
                    </tbody>
                 </table>
              </div>
-             <div className="bg-slate-50/50 px-8 py-6 border-t border-slate-100 flex items-center justify-between">
+             <div className="bg-slate-50/50 px-4 py-3 border-t border-slate-100 flex items-center justify-between">
                 <p className="text-xs font-black text-slate-500 uppercase tracking-widest">Halaman {currentPage} dari {totalPages || 1}</p>
                 <div className="flex items-center gap-2 relative z-10">
                   <button className="inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 hover-elevate active-elevate-2 border [border-color:var(--button-outline)] shadow-xs active:shadow-none min-h-8 px-3 h-10 rounded-xl font-black text-[10px] uppercase tracking-wider border-slate-200" onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}>Sebelumnya</button>
